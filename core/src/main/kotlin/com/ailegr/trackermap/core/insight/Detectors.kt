@@ -106,26 +106,40 @@ data class NightReport(
     val quietHourApps: List<NightApp>,
     val quietFrom: Int,
     val quietTo: Int,
+    /** The quiet stretch itself (the person's sleep, or their fixed quiet hours). */
+    val quiet: Span = Span(0, 0),
 )
 
 object NightTimeline {
     /** [dayStartMs] is local midnight of the day to show; quiet hours default to 1 AM to 5 AM. */
     fun build(flows: List<Flow>, dayStartMs: Long, zone: ZoneId, quietFrom: Int = 1, quietTo: Int = 5): NightReport {
+        val morning = Instant.ofEpochMilli(dayStartMs).atZone(zone).toLocalDate()
+        val quiet = Sleep.fixedWindow(morning, zone, quietFrom, quietTo)
+        return build(flows, Span(dayStartMs, dayStartMs + DAY), quiet, zone).copy(quietFrom = quietFrom, quietTo = quietTo)
+    }
+
+    /**
+     * The 24-hour dial for [window] (each clock hour appears once), and the apps that went online with the
+     * screen off during [quiet].
+     */
+    fun build(flows: List<Flow>, window: Span, quiet: Span, zone: ZoneId): NightReport {
         val on = LongArray(24); val off = LongArray(24); val n = IntArray(24)
-        val quiet = HashMap<String, MutableList<Flow>>()
+        val busy = HashMap<String, MutableList<Flow>>()
         for (f in flows) {
-            if (f.startMs < dayStartMs || f.startMs >= dayStartMs + DAY) continue
+            if (f.startMs < window.startMs || f.startMs >= window.endMs) continue
             val h = Instant.ofEpochMilli(f.startMs).atZone(zone).hour
             if (f.screenOn) on[h] += f.bytes else off[h] += f.bytes
             n[h]++
-            if (!f.screenOn && h in quietFrom until quietTo && f.packageName != null) {
-                quiet.getOrPut(f.packageName) { ArrayList() } += f
+            if (!f.screenOn && f.startMs >= quiet.startMs && f.startMs < quiet.endMs && f.packageName != null) {
+                busy.getOrPut(f.packageName) { ArrayList() } += f
             }
         }
-        val apps = quiet.map { (pkg, fs) ->
+        val apps = busy.map { (pkg, fs) ->
             NightApp(pkg, fs.sumOf { it.bytesUp }, fs.sumOf { it.bytesDown }, fs.size, fs.minOf { it.startMs }, fs.maxOf { it.endMs })
         }.sortedByDescending { it.bytesUp + it.bytesDown }
-        return NightReport(dayStartMs, (0 until 24).map { HourBucket(it, on[it], off[it], n[it]) }, apps, quietFrom, quietTo)
+        val from = Instant.ofEpochMilli(quiet.startMs).atZone(zone).hour
+        val to = Instant.ofEpochMilli(quiet.endMs).atZone(zone).hour
+        return NightReport(window.startMs, (0 until 24).map { HourBucket(it, on[it], off[it], n[it]) }, apps, from, to, quiet)
     }
 
     /** An alert when an app sent a lot while the phone sat unused at night. */

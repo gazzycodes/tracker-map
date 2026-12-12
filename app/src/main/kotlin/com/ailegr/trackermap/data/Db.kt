@@ -5,6 +5,8 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.ailegr.trackermap.core.insight.DeviceEvent
+import com.ailegr.trackermap.core.insight.DeviceEventKind
 import com.ailegr.trackermap.core.insight.PermissionGrant
 import com.ailegr.trackermap.core.model.Alert
 import com.ailegr.trackermap.core.model.AlertAction
@@ -61,11 +63,35 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         db.execSQL("CREATE TABLE grants(pkg TEXT, perm TEXT, at INTEGER)")
         db.execSQL("CREATE TABLE budgets(pkg TEXT PRIMARY KEY, limit_bytes INTEGER)")
         db.execSQL("CREATE TABLE quarantine(pkg TEXT PRIMARY KEY, since INTEGER)")
+        createDeviceEvents(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // First version; future migrations go here.
+        if (oldVersion < 2) createDeviceEvents(db)
     }
+
+    private fun createDeviceEvents(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS device_events(at INTEGER, kind TEXT)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS device_events_at ON device_events(at)")
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Screen on/off and monitoring on/off, for the Night view
+
+    fun addDeviceEvent(e: DeviceEvent) {
+        writableDatabase.insert("device_events", null, ContentValues().apply { put("at", e.atMs); put("kind", e.kind.name) })
+    }
+
+    fun deviceEvents(fromMs: Long, toMs: Long): List<DeviceEvent> = readableDatabase.query(
+        "device_events", null, "at >= ? AND at < ?", arrayOf(fromMs.toString(), toMs.toString()), null, null, "at",
+    ).use { c ->
+        c.list { r -> runCatching { DeviceEvent(r.long("at"), DeviceEventKind.valueOf(r.str("kind")!!)) }.getOrNull() }.filterNotNull()
+    }
+
+    fun lastDeviceEvent(): DeviceEvent? =
+        readableDatabase.query("device_events", null, null, null, null, null, "at DESC", "1").use { c ->
+            c.list { r -> runCatching { DeviceEvent(r.long("at"), DeviceEventKind.valueOf(r.str("kind")!!)) }.getOrNull() }.firstOrNull()
+        }
 
     // ---------------------------------------------------------------------------------------------
     // Flows
@@ -139,6 +165,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     fun prune(olderThanMs: Long) {
         writableDatabase.delete("flows", "start < ?", arrayOf(olderThanMs.toString()))
         writableDatabase.delete("alerts", "at < ? AND dismissed = 1", arrayOf(olderThanMs.toString()))
+        writableDatabase.delete("device_events", "at < ?", arrayOf(olderThanMs.toString()))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -206,6 +233,17 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     fun contacts(sinceMs: Long, limit: Int = 500): List<Contact> =
         readableDatabase.query("contacts", null, "first_at >= ?", arrayOf(sinceMs.toString()), null, null, "first_at DESC", limit.toString())
             .use { c -> c.list { Contact(it.str("pkg")!!, it.str("domain")!!, it.long("first_at"), it.str("owner") ?: "", it.str("cc"), it.int("tracker") == 1) } }
+
+    /** When each app first went online while we were watching: the start of its baseline. */
+    fun firstContactByApp(): Map<String, Long> = readableDatabase.rawQuery("SELECT pkg, MIN(first_at) FROM contacts GROUP BY pkg", null)
+        .use { c -> c.list { it.getString(0) to it.getLong(1) }.toMap() }
+
+    /** Apps we saw change version (we knew an older version first), with the time of the newest change. */
+    fun versionChanges(sinceMs: Long): Map<String, Long> = readableDatabase.rawQuery(
+        """SELECT v.pkg, MAX(v.since) FROM versions v WHERE v.since >= ?
+           AND EXISTS (SELECT 1 FROM versions o WHERE o.pkg = v.pkg AND o.since < v.since) GROUP BY v.pkg""",
+        arrayOf(sinceMs.toString()),
+    ).use { c -> c.list { it.getString(0) to it.getLong(1) }.toMap() }
 
     fun hasContacts(pkg: String): Boolean =
         readableDatabase.rawQuery("SELECT 1 FROM contacts WHERE pkg = ? LIMIT 1", arrayOf(pkg)).use { it.moveToFirst() }
@@ -324,7 +362,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     )
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
     }
 }
 

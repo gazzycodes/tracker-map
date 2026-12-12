@@ -23,6 +23,8 @@ data class Prefs(
     val notifySafety: Boolean = true,
     val quietFromHour: Int = 1,
     val quietToHour: Int = 5,
+    /** Night follows when the screen was actually off; the quiet hours are the fallback. */
+    val nightAuto: Boolean = true,
     val crowdOptIn: Boolean = false,
     val crowdServer: String = "",
     val capturePcap: Boolean = false,
@@ -63,6 +65,7 @@ class Settings(context: Context) {
         notifySafety = sp.getBoolean("notify_safety", true),
         quietFromHour = sp.getInt("quiet_from", 1),
         quietToHour = sp.getInt("quiet_to", 5),
+        nightAuto = sp.getBoolean("night_auto", true),
         crowdOptIn = sp.getBoolean("crowd_opt_in", false),
         crowdServer = sp.getString("crowd_server", "") ?: "",
         capturePcap = sp.getBoolean("capture_pcap", false),
@@ -87,6 +90,7 @@ class Settings(context: Context) {
             .putBoolean("notify_safety", p.notifySafety)
             .putInt("quiet_from", p.quietFromHour)
             .putInt("quiet_to", p.quietToHour)
+            .putBoolean("night_auto", p.nightAuto)
             .putBoolean("crowd_opt_in", p.crowdOptIn)
             .putString("crowd_server", p.crowdServer)
             .putBoolean("capture_pcap", p.capturePcap)

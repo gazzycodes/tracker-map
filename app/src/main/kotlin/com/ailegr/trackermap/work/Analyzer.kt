@@ -7,7 +7,11 @@ import com.ailegr.trackermap.core.insight.Baseline
 import com.ailegr.trackermap.core.insight.Budgets
 import com.ailegr.trackermap.core.insight.Bursts
 import com.ailegr.trackermap.core.insight.CrowdReport
+import com.ailegr.trackermap.core.insight.Coverage
+import com.ailegr.trackermap.core.insight.NightReport
 import com.ailegr.trackermap.core.insight.NightTimeline
+import com.ailegr.trackermap.core.insight.Sleep
+import com.ailegr.trackermap.core.insight.Span
 import com.ailegr.trackermap.core.insight.PermissionGrant
 import com.ailegr.trackermap.core.insight.Receipt
 import com.ailegr.trackermap.core.insight.ReceiptBuilder
@@ -126,12 +130,9 @@ class Analyzer(private val graph: Graph) {
             }
         }
 
-        // Night activity, once the quiet hours are over.
-        val hourNow = Instant.ofEpochMilli(now).atZone(zone).hour
-        if (hourNow >= prefs.quietToHour) {
-            val night = NightTimeline.build(db.flows(today, today + prefs.quietToHour * HOUR), today, zone, prefs.quietFromHour, prefs.quietToHour)
-            alerts += NightTimeline.alerts(night, ::label)
-        }
+        // Night activity, once the person is up (or the quiet hours are over).
+        val night = night(now)
+        if (night.over) alerts += NightTimeline.alerts(night.report, ::label)
 
         // Unusual upload volume compared with the app's normal days.
         val offset = zone.rules.getOffset(Instant.ofEpochMilli(now)).totalSeconds * 1000L
@@ -198,6 +199,36 @@ class Analyzer(private val graph: Graph) {
             .mapValues { (pkg, fs) -> Scores.app(graph.catalog[pkg], pkg, fs) }
     }
 
+    /** The night to show: the one that ended this morning, or the one before if it's not yet 5 AM. */
+    data class Night(
+        val report: NightReport,
+        /** True if the quiet stretch is the person's real sleep (screen off), false for fixed quiet hours. */
+        val fromSleep: Boolean,
+        val coverage: Coverage,
+        val isLastNight: Boolean,
+        /** The night has ended: they're up, or the quiet hours are over. */
+        val over: Boolean,
+    )
+
+    fun night(now: Long): Night {
+        val p = graph.settings.now
+        val nowDate = Instant.ofEpochMilli(now).atZone(zone)
+        val morning = if (nowDate.hour < 5) nowDate.toLocalDate().minusDays(1) else nowDate.toLocalDate()
+        val window = Sleep.nightWindow(morning, zone)
+        val seen = Span(window.startMs, minOf(window.endMs, now))
+        val events = db.deviceEvents(window.startMs - DAY, window.endMs)
+        val sleep = if (p.nightAuto) Sleep.find(events, seen) else null
+        val quiet = sleep ?: Sleep.fixedWindow(morning, zone, p.quietFromHour, p.quietToHour)
+        val clipped = Span(quiet.startMs, minOf(quiet.endMs, now))
+        val report = NightTimeline.build(db.flows(window.startMs, window.endMs), window, quiet, zone)
+        val awake = sleep != null && sleep.endMs < now - 60_000
+        return Night(
+            report, sleep != null, Sleep.coverage(events, clipped),
+            isLastNight = morning == nowDate.toLocalDate(),
+            over = awake || (sleep == null && now >= quiet.endMs),
+        )
+    }
+
     fun receipt(dayStartMs: Long): Receipt {
         val flows = db.flows(dayStartMs, dayStartMs + DAY)
         val scores = flows.filter { it.packageName != null && !isSystem(it.packageName!!) }.groupBy { it.packageName!! }
@@ -207,7 +238,7 @@ class Analyzer(private val graph: Graph) {
         val p = graph.settings.now
         return ReceiptBuilder.build(label, flows, ::label, ::countryName, p.plan, Scores.phone(scores, flows)) { f ->
             val h = Instant.ofEpochMilli(f.startMs).atZone(zone).hour
-            h in p.quietFromHour until p.quietToHour
+            if (p.quietFromHour <= p.quietToHour) h in p.quietFromHour until p.quietToHour else h >= p.quietFromHour || h < p.quietToHour
         }
     }
 

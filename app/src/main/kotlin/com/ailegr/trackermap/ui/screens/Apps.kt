@@ -63,7 +63,7 @@ private fun AppRowView(a: AppRow, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(a.label, color = if (a.blocked) Palette.Grey else Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (a.changed) Tag("updated", Palette.Amber)
+                a.change?.let { Tag(it, Palette.Amber) }
                 if (a.blocked) Tag("blocked", Palette.Grey)
                 if (a.quarantined) Tag("quarantined", Palette.Magenta)
             }

@@ -37,7 +37,7 @@ object H {
     val sdk get() = android.os.Build.VERSION.SDK_INT
     val outDir: File by lazy { File(ctx.getExternalFilesDir(null), "e2e").apply { mkdirs() } }
 
-    fun log(msg: String) = Log.i(TAG, msg)
+    fun log(msg: String) { Log.i(TAG, msg) }
 
     /** Runs a command as the shell user (like adb shell) and returns its output. */
     fun sh(cmd: String): String {
@@ -226,6 +226,6 @@ class FailureCapture : TestWatcher() {
         H.log("FAILED ${d.methodName}: ${e?.message}")
         H.dump("FAIL-${d.methodName}")
     }
-    override fun starting(d: Description) = H.log("START ${d.methodName}")
-    override fun succeeded(d: Description) = H.log("PASS ${d.methodName}")
+    override fun starting(d: Description) { H.log("START ${d.methodName}") }
+    override fun succeeded(d: Description) { H.log("PASS ${d.methodName}") }
 }

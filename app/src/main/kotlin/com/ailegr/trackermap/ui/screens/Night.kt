@@ -2,6 +2,8 @@ package com.ailegr.trackermap.ui.screens
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +32,8 @@ import androidx.compose.ui.unit.sp
 import com.ailegr.trackermap.core.insight.Format
 import com.ailegr.trackermap.ui.components.AppIcon
 import com.ailegr.trackermap.ui.components.EmptyNote
+import com.ailegr.trackermap.ui.components.Pill
+import com.ailegr.trackermap.ui.components.ToggleRow
 import com.ailegr.trackermap.ui.components.SectionLabel
 import com.ailegr.trackermap.ui.components.ScreenTitle
 import com.ailegr.trackermap.ui.model.NightState
@@ -44,7 +48,7 @@ import kotlin.math.sqrt
 @Composable
 fun NightScreen(n: NightState, actions: UiActions, contentPadding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
-        item { ScreenTitle("Night", "${n.dayLabel} · quiet hours ${hour(n.quietFrom)} to ${hour(n.quietTo)}") }
+        item { ScreenTitle("Night", n.subtitle) }
         item {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(12.dp), contentAlignment = Alignment.Center) {
                 Dial(n)
@@ -56,11 +60,12 @@ fun NightScreen(n: NightState, actions: UiActions, contentPadding: PaddingValues
         }
         item {
             Row(Modifier.padding(bottom = 4.dp)) {
-                Legend(Palette.Cyan, "screen on"); Spacer(Modifier.width(16.dp)); Legend(Palette.Magenta, "screen off"); Spacer(Modifier.width(16.dp)); Legend(Palette.Amber.copy(alpha = 0.4f), "quiet hours")
+                Legend(Palette.Cyan, "screen on"); Spacer(Modifier.width(16.dp)); Legend(Palette.Magenta, "screen off"); Spacer(Modifier.width(16.dp)); Legend(Palette.Amber.copy(alpha = 0.4f), if (n.fromSleep) "asleep" else "quiet hours")
             }
         }
-        item { SectionLabel("Busy in the quiet hours") }
-        if (n.apps.isEmpty()) item { EmptyNote("Nothing used the internet in the quiet hours. Your phone slept when you did.") }
+        n.note?.let { note -> item { Text(note, style = Type.Mono.copy(color = Palette.Amber), modifier = Modifier.padding(vertical = 6.dp)) } }
+        item { SectionLabel(if (n.fromSleep) "Busy while your screen was off" else "Busy in the quiet hours") }
+        if (n.apps.isEmpty()) item { EmptyNote(n.emptyText) }
         items(n.apps, key = { it.pkg }) { a ->
             Row(Modifier.fillMaxWidth().clickable { actions.openApp(a.pkg) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(a.pkg, a.label, 38.dp)
@@ -74,6 +79,35 @@ fun NightScreen(n: NightState, actions: UiActions, contentPadding: PaddingValues
                     Text("↓ ${Format.bytes(a.down)}", style = Type.Mono)
                 }
             }
+        }
+        item { SectionLabel("When is night?") }
+        item { NightSettings(n, actions) }
+    }
+}
+
+private val fromChoices = listOf(21, 22, 23, 0, 1, 2)
+private val toChoices = listOf(5, 6, 7, 8, 9, 10)
+
+/** Night follows when the screen was really off; the quiet hours are used when it can't tell, or always if auto is off. */
+@Composable
+private fun NightSettings(n: NightState, actions: UiActions) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+        ToggleRow(
+            "Follow my sleep",
+            "Uses the longest time your screen was off overnight. Glances at the clock don't count.",
+            n.auto,
+        ) { actions.setNightAuto(it) }
+        Text(
+            if (n.auto) "Quiet hours, used when your screen wasn't off long enough to tell" else "Quiet hours",
+            style = Type.Label, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
+        )
+        Text("From", style = Type.Mono, modifier = Modifier.padding(bottom = 4.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            for (h in fromChoices) { Pill(hour(h), n.fixedFromHour == h) { actions.setQuietHours(h, n.fixedToHour) }; Spacer(Modifier.width(8.dp)) }
+        }
+        Text("To", style = Type.Mono, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
+            for (h in toChoices) { Pill(hour(h), n.fixedToHour == h) { actions.setQuietHours(n.fixedFromHour, h) }; Spacer(Modifier.width(8.dp)) }
         }
     }
 }
@@ -97,7 +131,7 @@ private fun Dial(n: NightState) {
         val inner = outer * 0.46f
         val span = outer - inner
         // Quiet hours: a faint wedge and a bright rim just outside the spokes.
-        val sweep = ((n.quietTo - n.quietFrom + 24) % 24) * 15f
+        val sweep = (((n.quietTo - n.quietFrom) % 24f + 24f) % 24f).coerceAtLeast(0.25f) * 15f
         val start = -90f + n.quietFrom * 15f
         drawArc(
             Palette.Amber.copy(alpha = 0.05f), start, sweep, false,

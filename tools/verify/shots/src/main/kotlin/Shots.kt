@@ -49,7 +49,7 @@ fun main(args: Array<String>) {
         phoneScore = 63, arcs = arcs, topAlerts = alerts, feed = feed, landLat = intel.land.lat, landLon = intel.land.lon,
     )
     fun row(label: String, pkg: String, grade: String, score: Int, up: Long, down: Long, tr: Int, co: Int, changed: Boolean = false, blocked: Boolean = false) =
-        AppRow(pkg, label, false, score, grade, up, down, tr, co, now, "just now", List(24) { ((it * 37 + label.length * 11) % 17).toLong() * (if (it in 20..23) 3 else 1) }, blocked, false, changed)
+        AppRow(pkg, label, false, score, grade, up, down, tr, co, now, "just now", List(24) { ((it * 37 + label.length * 11) % 17).toLong() * (if (it in 20..23) 3 else 1) }, blocked, false, if (changed) "updated" else null)
     val apps = listOf(
         row("Instagram", "com.instagram.android", "D", 44, 210_000_000, 1_900_000_000, 9, 14),
         row("QuickCash Loans", "com.example.quickcash", "F", 12, 48_000_000, 3_000_000, 6, 9, changed = true),
@@ -83,11 +83,11 @@ fun main(args: Array<String>) {
         val on = when (h) { in 0..6 -> 0L; in 9..12 -> 90_000_000L; in 19..23 -> 210_000_000L; else -> 40_000_000L }
         HourBucket(h, on, off, if (on + off > 0) 40 else 0)
     }
-    val night = NightState("Last night", hours, 1, 5, listOf(
+    val night = NightState("Last night", hours, 23.6f, 7.1f, "Last night · screen off 11:36 PM to 7:05 AM", "", null, true, apps = listOf(
         NightAppUi("com.facebook.katana", "Facebook", 18_200_000, 2_400_000, 412, "2:10 AM to 3:40 AM"),
         NightAppUi("com.example.quickcash", "QuickCash Loans", 1_900_000, 40_000, 22, "3:02 AM to 3:05 AM"),
         NightAppUi("com.google.android.gms", "Google Play services", 320_000, 1_100_000, 88, "1:00 AM to 4:58 AM"),
-    ), 28_400_000, setOf(0, 1, 2, 3, 4, 5, 6))
+    ), screenOffBytes = 28_400_000, screenOffHours = setOf(0, 1, 2, 3, 4, 5, 6))
     val scan = ScanState(false, "1 app looks like spyware", 142, listOf(
         FindingUi("com.android.sys.helper", "System Helper", Severity.DANGER, listOf("Matches a known stalkerware app (spy family)", "Icon is hidden from the launcher", "Can read notifications and the screen", "Uploaded 31 MB with the screen off")),
         FindingUi("com.example.quickcash", "QuickCash Loans", Severity.WARNING, listOf("Can read contacts, SMS and photos", "Not installed from an app store")),

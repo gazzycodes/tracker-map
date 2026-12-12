@@ -30,6 +30,8 @@ interface UiActions {
     fun clearHistory()
     fun finishOnboarding()
     fun hidePrivateDnsNote()
+    fun setNightAuto(on: Boolean)
+    fun setQuietHours(fromHour: Int, toHour: Int)
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }
@@ -58,4 +60,6 @@ open class NoActions : UiActions {
     override fun clearHistory() {}
     override fun finishOnboarding() {}
     override fun hidePrivateDnsNote() {}
+    override fun setNightAuto(on: Boolean) {}
+    override fun setQuietHours(fromHour: Int, toHour: Int) {}
 }

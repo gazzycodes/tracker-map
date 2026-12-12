@@ -101,9 +101,14 @@ data class AppRow(
     val spark: List<Long>,
     val blocked: Boolean,
     val quarantined: Boolean,
-    /** Something changed recently (an update added trackers, a new server appeared). */
-    val changed: Boolean,
-)
+    /**
+     * What changed lately, once we know the app's normal behaviour: "updated" (we saw a new version arrive)
+     * or "new tracker" (a tracker it never used in its first day of being watched). Null on day one.
+     */
+    val change: String? = null,
+) {
+    val changed get() = change != null
+}
 
 data class CompanyNode(
     val name: String,
@@ -162,8 +167,19 @@ data class NightAppUi(val pkg: String, val label: String, val up: Long, val down
 data class NightState(
     val dayLabel: String = "Last night",
     val hours: List<HourBucket> = emptyList(),
-    val quietFrom: Int = 1,
-    val quietTo: Int = 5,
+    /** Start and end of the quiet stretch as clock hours (23.5 is 11:30 PM), for the dial. */
+    val quietFrom: Float = 1f,
+    val quietTo: Float = 5f,
+    /** The line under the title, e.g. "Last night · screen off 11:40 PM to 7:05 AM". */
+    val subtitle: String = "",
+    /** Shown instead of the app list when there's nothing to judge yet (first night, monitoring was off). */
+    val emptyText: String = "",
+    /** A caution under the dial, e.g. monitoring was off for part of the night. */
+    val note: String? = null,
+    val fromSleep: Boolean = false,
+    val auto: Boolean = true,
+    val fixedFromHour: Int = 1,
+    val fixedToHour: Int = 5,
     val apps: List<NightAppUi> = emptyList(),
     val screenOffBytes: Long = 0,
     /** Hours (0-23) the screen was off for most of. */

@@ -235,8 +235,11 @@ class Engine(
 
     private fun openTcp(p: IpPacket, key: FlowKey) {
         if (tcp.size >= config.maxSessions) {
-            resetUnknown(p)
-            return
+            // Full: drop the connection that has been idle longest, so a new one (a page the person just opened)
+            // still works. Only refuse when every slot is busy right now.
+            val idlest = tcp.values.minByOrNull { it.lastActivity }
+            if (idlest == null || clock() - idlest.lastActivity < 1_000) { resetUnknown(p); return }
+            idlest.close(resetApp = true)
         }
         val now = clock()
         val uid = uidResolver.resolve(IpProto.TCP, p.src, p.srcPort, p.dst, p.dstPort)
@@ -569,7 +572,13 @@ class Engine(
         if (!isDns && p.dstPort == 443 && config.blockQuic) return
         var s = udp[key]
         if (s == null) {
-            if (udp.size >= config.maxSessions) return
+            if (udp.size >= config.maxSessions) {
+                // Full (an app spraying UDP): drop the idlest non-DNS session, so DNS for every app keeps working.
+                val idlest = udp.values.filter { it.key.dstPort != 53 }.minByOrNull { it.lastActivity }
+                    ?: udp.values.minByOrNull { it.lastActivity }
+                if (idlest == null || (!isDns && clock() - idlest.lastActivity < 1_000)) return
+                idlest.close()
+            }
             s = openUdp(p, key, isDns) ?: return
         }
         s.lastActivity = clock()

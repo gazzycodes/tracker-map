@@ -1,5 +1,7 @@
 package com.ailegr.trackermap.vpn
 
+import com.ailegr.trackermap.core.insight.DeviceEvent
+import com.ailegr.trackermap.core.insight.DeviceEventKind
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -78,6 +80,7 @@ class TrackerVpnService : VpnService() {
     private var startJob: Job? = null
     /** Counts start requests (main thread only), so a stop that finishes late never cancels a newer start. */
     @Volatile private var startRequests = 0
+    @Volatile private var watching = false
 
     override fun onCreate() {
         super.onCreate()
@@ -196,7 +199,11 @@ class TrackerVpnService : VpnService() {
             addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED); addDataScheme("package")
         }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(packageReceiver, pf, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(packageReceiver, pf)
-        dev.onScreenChange = { on -> if (on) scope.launch(Dispatchers.IO) { graph.analyzer.snapshotApps() } }
+        markWatching(dev.screenOn)
+        dev.onScreenChange = { on ->
+            event(if (on) DeviceEventKind.SCREEN_ON else DeviceEventKind.SCREEN_OFF)
+            if (on) scope.launch(Dispatchers.IO) { graph.analyzer.snapshotApps() }
+        }
 
         graph.live.setStatus(VpnStatus.ON)
         graph.notifier.clearStopped()
@@ -260,7 +267,34 @@ class TrackerVpnService : VpnService() {
         else startForeground(Notifier.STATUS_ID, n)
     }
 
+    /**
+     * Notes for the Night view that monitoring started, and the screen's state. If the app was killed last
+     * time (no stop was written), the stop is put at the last moment it was known to be alive.
+     */
+    private fun markWatching(screenOn: Boolean) {
+        runCatching {
+            val last = graph.db.lastDeviceEvent()
+            val alive = alivePrefs().getLong("alive", 0L)
+            if (last != null && last.kind != DeviceEventKind.WATCH_STOP) {
+                graph.db.addDeviceEvent(DeviceEvent(maxOf(last.atMs, alive), DeviceEventKind.WATCH_STOP))
+            }
+        }
+        event(DeviceEventKind.WATCH_START)
+        event(if (screenOn) DeviceEventKind.SCREEN_ON else DeviceEventKind.SCREEN_OFF)
+        watching = true
+        jobs += scope.launch(Dispatchers.IO) {
+            while (isActive) { alivePrefs().edit().putLong("alive", System.currentTimeMillis()).apply(); delay(60_000) }
+        }
+    }
+
+    private fun alivePrefs() = getSharedPreferences("vpn_alive", MODE_PRIVATE)
+
+    private fun event(kind: DeviceEventKind) {
+        runCatching { graph.db.addDeviceEvent(DeviceEvent(System.currentTimeMillis(), kind)) }
+    }
+
     private fun shutdown() {
+        if (watching) { watching = false; event(DeviceEventKind.WATCH_STOP) }
         jobs.forEach { it.cancel() }; jobs.clear()
         runCatching { unregisterReceiver(packageReceiver) }
         engine?.stop(); engine = null

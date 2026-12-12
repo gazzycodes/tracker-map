@@ -9,7 +9,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ailegr.trackermap.core.insight.AppScore
 import com.ailegr.trackermap.core.insight.Format
-import com.ailegr.trackermap.core.insight.NightTimeline
+import com.ailegr.trackermap.core.insight.Coverage
+import com.ailegr.trackermap.core.insight.Sleep
 import com.ailegr.trackermap.core.insight.Scores
 import com.ailegr.trackermap.core.insight.UpdateDiff
 import com.ailegr.trackermap.core.intel.Domains
@@ -183,8 +184,12 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val totals = db.appTotals(from)
         val rules = db.rules()
         val quarantined = db.quarantined()
-        val changed = db.versions(sinceMs = now - 3 * DAY).map { it.packageName }.toSet() +
-            db.contacts(now - DAY, 500).filter { it.tracker }.map { it.pkg }
+        // Only call something a change once we know what normal looks like for that app: a version we saw
+        // replace an older one, or a tracker that showed up after a full day of watching the app.
+        val updated = db.versionChanges(now - 3 * DAY).keys
+        val firstSeen = db.firstContactByApp()
+        val newTracker = db.contacts(now - DAY, 500)
+            .filter { c -> c.tracker && c.atMs - (firstSeen[c.pkg] ?: c.atMs) >= DAY }.map { it.pkg }.toSet()
         val rows = totals.map { t ->
             val info = graph.catalog[t.pkg]
             val score = scoreCache[t.pkg]
@@ -196,7 +201,12 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 spark = db.appSparkline(t.pkg, now - DAY, 24, 3_600_000L).toList(),
                 blocked = rules.any { r -> !r.allow && r.forApp == null && (r.target as? Target.App)?.packageName == t.pkg && r.whenever == When.ALWAYS },
                 quarantined = t.pkg in quarantined,
-                changed = t.pkg in changed && info?.isSystem != true,
+                change = when {
+                    info?.isSystem == true -> null
+                    t.pkg in newTracker -> "new tracker"
+                    t.pkg in updated -> "updated"
+                    else -> null
+                },
             )
         }
         _apps.value = sortApps(rows)
@@ -214,15 +224,39 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     private fun refreshNight(now: Long) {
         val p = graph.settings.now
-        val hour = Instant.ofEpochMilli(now).atZone(zone).hour
-        // Before the quiet hours end, show the previous night.
-        val day = graph.analyzer.dayStart(now) - if (hour < p.quietToHour) DAY else 0
-        val flows = db.flows(day, day + DAY)
-        val r = NightTimeline.build(flows, day, zone, p.quietFromHour, p.quietToHour)
-        val fmt = SimpleDateFormat("h:mm a", Locale.ENGLISH)
+        val night = graph.analyzer.night(now)
+        val r = night.report
+        val fmt = SimpleDateFormat(if (android.text.format.DateFormat.is24HourFormat(app)) "HH:mm" else "h:mm a", Locale.ENGLISH)
+        val dayLabel = if (night.isLastNight) "Last night" else "The night before"
+        val span = "${fmt.format(Date(r.quiet.startMs))} to ${fmt.format(Date(r.quiet.endMs))}"
+        val stillAsleep = night.fromSleep && !night.over
+        val subtitle = when {
+            stillAsleep -> "Tonight · screen off since ${fmt.format(Date(r.quiet.startMs))}"
+            night.fromSleep -> "$dayLabel · screen off $span"
+            else -> "$dayLabel · quiet hours $span"
+        }
+        val firstWatch = graph.db.firstContactByApp().values.minOrNull()
+        val emptyText = when {
+            night.coverage == Coverage.NONE && (firstWatch == null || firstWatch > r.quiet.startMs) ->
+                "Your first night is still to come. Leave monitoring on overnight, and in the morning you'll see which apps used the internet while you slept."
+            night.coverage == Coverage.NONE ->
+                "Monitoring was off during this time, so there's nothing to show. Leave it on overnight to see what your phone does while you sleep."
+            stillAsleep -> "Nothing has used the internet with the screen off so far."
+            night.fromSleep -> "Nothing used the internet while your screen was off. A quiet night."
+            else -> "Nothing used the internet with the screen off in the quiet hours."
+        }
+        val note = when {
+            night.coverage == Coverage.PARTIAL -> "Monitoring was off for part of this time, so some activity may be missing."
+            p.nightAuto && !night.fromSleep && night.coverage != Coverage.NONE ->
+                "Your screen wasn't off for 2 hours or more last night, so these are your set quiet hours."
+            else -> null
+        }
         _night.value = NightState(
-            dayLabel = if (day == graph.analyzer.dayStart(now)) "Last night" else "The night before",
-            hours = r.hours, quietFrom = r.quietFrom, quietTo = r.quietTo,
+            dayLabel = dayLabel,
+            hours = r.hours,
+            quietFrom = Sleep.hourOfDay(r.quiet.startMs, zone), quietTo = Sleep.hourOfDay(r.quiet.endMs, zone),
+            subtitle = subtitle, emptyText = emptyText, note = note, fromSleep = night.fromSleep,
+            auto = p.nightAuto, fixedFromHour = p.quietFromHour, fixedToHour = p.quietToHour,
             apps = r.quietHourApps.map { a -> NightAppUi(a.packageName, graph.catalog.label(a.packageName), a.bytesUp, a.bytesDown, a.connections, "${fmt.format(Date(a.firstMs))} to ${fmt.format(Date(a.lastMs))}") },
             screenOffBytes = r.hours.sumOf { it.screenOffBytes },
             screenOffHours = r.hours.filter { it.screenOffBytes > it.screenOnBytes && it.connections > 0 }.map { it.hour }.toSet(),
@@ -419,6 +453,14 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     override fun clearHistory() = io { db.clearHistory(); graph.live.clearFeed(); refreshSlow() }.let { }
 
     override fun hidePrivateDnsNote() = graph.settings.update { it.copy(privateDnsNoteHidden = true) }
+
+    override fun setNightAuto(on: Boolean) { graph.settings.update { it.copy(nightAuto = on) }; io { refreshNight(System.currentTimeMillis()) } }
+
+    override fun setQuietHours(fromHour: Int, toHour: Int) {
+        if (fromHour == toHour) return
+        graph.settings.update { it.copy(quietFromHour = fromHour.coerceIn(0, 23), quietToHour = toHour.coerceIn(0, 23)) }
+        io { refreshNight(System.currentTimeMillis()) }
+    }
 
     override fun finishOnboarding() {
         graph.settings.update { it.copy(onboarded = true, disclosureAccepted = true) }
