@@ -565,9 +565,10 @@ class Engine(
             val q = Dns.parse(p.buf, p.payloadOffset, p.payloadLength)
             val name = q?.queryName
             if (name != null && policy.onDnsQuery(s.uid, name) == Verdict.BLOCK) {
+                // Record before answering, so anyone who sees the reply also sees the record.
+                observer.onDns(s.uid, name, emptyList(), emptyList(), true, clock())
                 val reply = Dns.buildBlockedResponse(p.buf, p.payloadOffset, p.payloadLength)
                 if (reply != null) emit(PacketBuilder.udp(key.dst, key.src, key.dstPort, key.srcPort, reply))
-                observer.onDns(s.uid, name, emptyList(), emptyList(), true, clock())
                 return
             }
         }
