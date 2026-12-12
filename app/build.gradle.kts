@@ -34,6 +34,14 @@ android {
         }
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // The cloud build (.github/workflows/build-apk.yml) passes a fixed debug key, so each
+            // new build installs over the last one. Locally the usual ~/.android key is used.
+            System.getenv("TRACKER_MAP_DEBUG_KEYSTORE")?.let { storeFile = file(it) }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
