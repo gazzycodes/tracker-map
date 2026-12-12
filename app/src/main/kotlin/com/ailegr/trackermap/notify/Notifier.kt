@@ -1,0 +1,124 @@
+package com.ailegr.trackermap.notify
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import com.ailegr.trackermap.MainActivity
+import com.ailegr.trackermap.R
+import com.ailegr.trackermap.TrackerMapApp
+import com.ailegr.trackermap.core.model.Alert
+import com.ailegr.trackermap.core.model.AlertAction
+import com.ailegr.trackermap.core.model.Severity
+import com.ailegr.trackermap.core.rules.Target
+import com.ailegr.trackermap.core.rules.When
+import com.ailegr.trackermap.vpn.TrackerVpnService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+/** Three channels: the quiet "VPN on" status, ordinary alerts, and urgent safety alerts. */
+class Notifier(private val context: Context) {
+    private val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+    fun createChannels() {
+        nm.createNotificationChannel(NotificationChannel(CH_STATUS, "Monitoring status", NotificationManager.IMPORTANCE_MIN).apply {
+            description = "Shows that Tracker Map is watching connections."; setShowBadge(false)
+        })
+        nm.createNotificationChannel(NotificationChannel(CH_ALERTS, "Alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
+            description = "New trackers after updates, night-time activity, data budgets."
+        })
+        nm.createNotificationChannel(NotificationChannel(CH_DANGER, "Safety alerts", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Spyware, loan-app uploads and known bad servers."
+        })
+    }
+
+    fun updateStatus(service: TrackerVpnService, text: String, sub: String?) {
+        nm.notify(STATUS_ID, statusNotification(service, text, sub))
+    }
+
+    /** Posts an alert. Each alert has its own id so several can show at once. */
+    fun post(a: Alert, appLabel: String?) {
+        val danger = a.severity == Severity.DANGER
+        val open = PendingIntent.getActivity(
+            context, a.key.hashCode(),
+            Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_ALERT, a.key).putExtra(MainActivity.EXTRA_APP, a.packageName),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = Notification.Builder(context, if (danger) CH_DANGER else CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(if (danger) 0xFFFF3DA8.toInt() else 0xFFFFB02E.toInt())
+            .setContentTitle(a.title)
+            .setContentText(a.body)
+            .setStyle(Notification.BigTextStyle().bigText(a.body))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(if (danger) Notification.CATEGORY_ALARM else Notification.CATEGORY_RECOMMENDATION)
+        if (appLabel != null) b.setSubText(appLabel)
+        if (a.packageName != null && AlertAction.BLOCK_APP in a.actions) {
+            b.addAction(Notification.Action.Builder(null, "Block ${appLabel ?: "app"}", actionIntent(a, AlertActionReceiver.BLOCK)).build())
+        }
+        b.addAction(Notification.Action.Builder(null, "Ignore", actionIntent(a, AlertActionReceiver.IGNORE)).build())
+        nm.notify(a.key.hashCode(), b.build())
+    }
+
+    private fun actionIntent(a: Alert, action: String) = PendingIntent.getBroadcast(
+        context, (a.key + action).hashCode(),
+        Intent(context, AlertActionReceiver::class.java).setAction(action).putExtra("key", a.key).putExtra("pkg", a.packageName),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    companion object {
+        const val CH_STATUS = "status"
+        const val CH_ALERTS = "alerts"
+        const val CH_DANGER = "danger"
+        const val STATUS_ID = 1
+
+        fun statusNotification(context: Context, text: String, sub: String?): Notification {
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+            val stop = PendingIntent.getService(
+                context, 1, Intent(context, TrackerVpnService::class.java).setAction(TrackerVpnService.ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+            )
+            return Notification.Builder(context, CH_STATUS)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(0xFF2EE6F0.toInt())
+                .setContentTitle("Tracker Map is watching")
+                .setContentText(text)
+                .apply { if (sub != null) setSubText(sub) }
+                .setContentIntent(open)
+                .setOngoing(true)
+                .setShowWhen(false)
+                .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
+                .build()
+        }
+    }
+}
+
+/** Handles "Block" and "Ignore" pressed on an alert notification. */
+class AlertActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val key = intent.getStringExtra("key") ?: return
+        val pkg = intent.getStringExtra("pkg")
+        val graph = TrackerMapApp.graph
+        val pending = goAsync()
+        graph.scope.launch(Dispatchers.IO) {
+            try {
+                if (intent.action == BLOCK && pkg != null) {
+                    graph.db.addRule(Target.App(pkg), When.ALWAYS)
+                    graph.notifyRulesChanged()
+                }
+                graph.db.dismissAlert(key)
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(key.hashCode())
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val BLOCK = "com.ailegr.trackermap.alert.BLOCK"
+        const val IGNORE = "com.ailegr.trackermap.alert.IGNORE"
+    }
+}

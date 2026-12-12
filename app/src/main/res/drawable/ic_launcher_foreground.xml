@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Globe ring -->
+    <path android:strokeColor="#FF2EE6F0" android:strokeWidth="3" android:fillColor="#00000000"
+        android:pathData="M54,30a24,24 0,1 0,0.01 0Z" />
+    <path android:strokeColor="#552EE6F0" android:strokeWidth="1.5" android:fillColor="#00000000"
+        android:pathData="M54,30c-9,6 -9,42 0,48M54,30c9,6 9,42 0,48M30,54h48M33,42h42M33,66h42" />
+    <!-- Arc from the phone to a far server -->
+    <path android:strokeColor="#FFFFB02E" android:strokeWidth="3" android:strokeLineCap="round" android:fillColor="#00000000"
+        android:pathData="M42,64C46,40 64,36 70,44" />
+    <path android:fillColor="#FFFF3DA8" android:pathData="M70,44m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path android:fillColor="#FF2EE6F0" android:pathData="M42,64m-3.5,0a3.5,3.5 0,1 1,7 0a3.5,3.5 0,1 1,-7 0" />
+</vector>

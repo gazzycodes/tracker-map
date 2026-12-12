@@ -1,0 +1,192 @@
+package com.ailegr.trackermap.ui.screens
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ailegr.trackermap.core.insight.Format
+import com.ailegr.trackermap.ui.components.ActionButton
+import com.ailegr.trackermap.ui.components.AppIcon
+import com.ailegr.trackermap.ui.components.Dot
+import com.ailegr.trackermap.ui.components.GlassCard
+import com.ailegr.trackermap.ui.components.Globe
+import com.ailegr.trackermap.ui.components.Ring
+import com.ailegr.trackermap.ui.components.SectionLabel
+import com.ailegr.trackermap.ui.components.Stat
+import com.ailegr.trackermap.ui.model.AlertUi
+import com.ailegr.trackermap.ui.model.LiveEvent
+import com.ailegr.trackermap.ui.model.PulseState
+import com.ailegr.trackermap.ui.model.SystemScreen
+import com.ailegr.trackermap.ui.model.Tone
+import com.ailegr.trackermap.ui.model.UiActions
+import com.ailegr.trackermap.ui.theme.Palette
+import com.ailegr.trackermap.ui.theme.Type
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Home: the globe, today's numbers, the three alerts that matter, and the live feed. */
+@Composable
+fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, contentPadding: PaddingValues) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+        item { PulseHeader(s, actions) }
+        item {
+            Box(Modifier.fillMaxWidth().aspectRatio(1.05f), contentAlignment = Alignment.Center) {
+                Globe(s.landLat, s.landLon, s.arcs, s.homeLat, s.homeLon, Modifier.fillMaxSize().alpha(if (s.vpnOn) 1f else 0.55f))
+                if (!s.vpnOn) OffOverlay(s, actions)
+            }
+        }
+        item { StatsCard(s) }
+        if (s.privateDnsWarning) item { PrivateDnsHint(actions) }
+        if (s.topAlerts.isNotEmpty()) {
+            item { SectionLabel("Needs a look") }
+            items(s.topAlerts, key = { "a" + it.key }) { a -> AlertMini(a, onOpenAlerts); Spacer(Modifier.size(8.dp)) }
+        }
+        item { SectionLabel(if (s.feed.isEmpty()) "Live" else "Live · ${Format.plural(s.apps, "app")} online today") }
+        if (s.feed.isEmpty()) {
+            item { Text(if (s.vpnOn) "Waiting for the first connection…" else "Turn on monitoring to see connections as they happen.", color = Palette.Muted, fontSize = 14.sp) }
+        }
+        items(s.feed, key = { "e" + it.id }) { e -> FeedRow(e, actions) }
+    }
+}
+
+@Composable
+private fun PulseHeader(s: PulseState, actions: UiActions) {
+    Row(Modifier.fillMaxWidth().padding(top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Tracker Map", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = Palette.Text, letterSpacing = (-0.4).sp)
+            val rate = if (s.vpnOn) "↑ ${Format.bytes(s.upRate)}/s   ↓ ${Format.bytes(s.downRate)}/s" else if (s.starting) "Starting…" else "Monitoring is off"
+            Text(rate, style = Type.Mono)
+        }
+        PowerSwitch(s.vpnOn, s.starting) { actions.toggleVpn(!s.vpnOn) }
+    }
+}
+
+@Composable
+private fun PowerSwitch(on: Boolean, starting: Boolean, onClick: () -> Unit) {
+    val glow = rememberInfiniteTransition(label = "pw").animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "g")
+    val color by animateColorAsState(if (on) Palette.Cyan else if (starting) Palette.Amber else Palette.Grey, label = "c")
+    Box(
+        Modifier.size(52.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = if (on) 0.15f * glow.value + 0.05f else 0.08f))
+            .border(1.5.dp, color.copy(alpha = if (on) glow.value else 0.6f), RoundedCornerShape(50)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("⏻", color = color, fontSize = 22.sp)
+    }
+}
+
+@Composable
+private fun OffOverlay(s: PulseState, actions: UiActions) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(if (s.starting) "Starting…" else "See who your apps talk to", color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.size(12.dp))
+        if (!s.starting) ActionButton("Turn on monitoring", filled = true) { actions.toggleVpn(true) }
+    }
+}
+
+@Composable
+private fun StatsCard(s: PulseState) {
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+                Ring(s.mobileBytes.toFloat() / s.dailyPlanBytes.coerceAtLeast(1), Modifier.fillMaxSize(), width = 7.dp)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(Format.bytes(s.mobileBytes), style = Type.NumberSmall.copy(fontSize = 14.sp))
+                    Text(s.mobileCost, style = Type.Mono.copy(color = Palette.Amber, fontSize = 12.sp))
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row { Stat(s.connections.toLong(), "connections", Modifier.weight(1f)); Stat(s.trackers.toLong(), "to trackers", Modifier.weight(1f), Palette.Amber) }
+                Row { Stat(s.companies.toLong(), "companies", Modifier.weight(1f)); Stat(s.countries.toLong(), "countries", Modifier.weight(1f)) }
+            }
+        }
+        Spacer(Modifier.size(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}", style = Type.Mono, modifier = Modifier.weight(1f))
+            if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))
+            Spacer(Modifier.width(10.dp))
+            Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
+        }
+    }
+}
+
+internal fun gradeOf(score: Int) = when { score >= 85 -> "A"; score >= 70 -> "B"; score >= 55 -> "C"; score >= 40 -> "D"; else -> "F" }
+
+@Composable
+private fun PrivateDnsHint(actions: UiActions) {
+    Spacer(Modifier.size(10.dp))
+    GlassCard(Modifier.fillMaxWidth(), accent = Palette.Amber, onClick = { actions.openSystemSettings(SystemScreen.PRIVATE_DNS) }) {
+        Text("Private DNS is hiding some names", color = Palette.Amber, fontWeight = FontWeight.SemiBold)
+        Text("Your phone sends DNS to a private server, so some connections show only an address. Set Private DNS to Automatic to see every name. Tap to open settings.", color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun AlertMini(a: AlertUi, onOpen: () -> Unit) {
+    val c = Palette.severity(a.severity)
+    GlassCard(Modifier.fillMaxWidth(), accent = c, padding = PaddingValues(14.dp), onClick = onOpen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(a.pkg, a.appLabel ?: "!", 32.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(a.title, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(a.whenText, style = Type.Mono.copy(color = c))
+            }
+        }
+    }
+}
+
+private val timeFmt = object : ThreadLocal<SimpleDateFormat>() { override fun initialValue() = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH) }
+
+@Composable
+private fun FeedRow(e: LiveEvent, actions: UiActions) {
+    val c = Palette.tone(e.tone)
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = e.pkg != null) { e.pkg?.let(actions::openApp) }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(timeFmt.get()!!.format(Date(e.atMs)), style = Type.Mono.copy(fontSize = 11.sp), modifier = Modifier.width(62.dp))
+        Dot(c, 6.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "${e.appLabel} → ${e.destination}", color = if (e.tone == Tone.BLOCKED) Palette.Grey else Palette.Text, fontSize = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (e.blocked) TextDecoration.LineThrough else null,
+            )
+            Text("${e.flag} ${e.owner} · ${e.countryName}", color = c.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (e.upBytes + e.downBytes > 0) Text(Format.bytes(e.upBytes + e.downBytes), style = Type.Mono.copy(fontSize = 11.sp))
+    }
+}

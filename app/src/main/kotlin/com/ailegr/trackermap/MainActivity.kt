@@ -1,0 +1,122 @@
+package com.ailegr.trackermap
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ailegr.trackermap.ui.Nav
+import com.ailegr.trackermap.ui.Tab
+import com.ailegr.trackermap.ui.TrackerMapUi
+import com.ailegr.trackermap.ui.components.LocalAppIcon
+import com.ailegr.trackermap.ui.model.Screens
+import java.util.concurrent.ConcurrentHashMap
+
+class MainActivity : ComponentActivity() {
+    private var vm: MainViewModel? = null
+    private val nav = Nav()
+    private val icons = ConcurrentHashMap<String, ImageBitmap>()
+    private val missing: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        vm?.vpnPermissionResult(r.resultCode == Activity.RESULT_OK)
+    }
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        askForNotifications()
+        handle(intent)
+        setContent {
+            val model: MainViewModel = viewModel { MainViewModel(application) }
+            vm = model
+            val onboarded by model.onboarded.collectAsStateWithLifecycle()
+            val pulse by model.pulse.collectAsStateWithLifecycle()
+            val apps by model.apps.collectAsStateWithLifecycle()
+            val sort by model.sort.collectAsStateWithLifecycle()
+            val showSystem by model.showSystem.collectAsStateWithLifecycle()
+            val detail by model.detail.collectAsStateWithLifecycle()
+            val night by model.night.collectAsStateWithLifecycle()
+            val alerts by model.alerts.collectAsStateWithLifecycle()
+            val contacts by model.contacts.collectAsStateWithLifecycle()
+            val scan by model.scan.collectAsStateWithLifecycle()
+            val receipt by model.receipt.collectAsStateWithLifecycle()
+            val settings by model.settings.collectAsStateWithLifecycle()
+            val screens = Screens(onboarded, pulse, apps, sort, showSystem, detail, night, alerts, contacts, scan, receipt, settings)
+
+            LaunchedEffect(model) {
+                model.events.collect { e ->
+                    when (e) {
+                        is UiEvent.NeedVpnPermission -> vpnPermission.launch(e.intent)
+                        is UiEvent.Launch -> runCatching { startActivity(e.intent) }
+                        is UiEvent.Toast -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            LaunchedEffect(model) { pendingApp?.let { model.openApp(it); pendingApp = null } }
+
+            BackHandler(enabled = nav.canGoBack(detail != null)) { nav.back(model, detail != null) }
+            val iconFor = remember { { pkg: String -> icon(pkg) } }
+            CompositionLocalProvider(LocalAppIcon provides iconFor) {
+                TrackerMapUi(screens, model, nav)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+        pendingApp?.let { p -> vm?.openApp(p); pendingApp = null }
+    }
+
+    private var pendingApp: String? = null
+
+    /** Opened from a notification (alert or app), the quick tile, or "Share" of a Play Store link. */
+    private fun handle(i: Intent?) {
+        i ?: return
+        i.getStringExtra(EXTRA_APP)?.let { pendingApp = it }
+        if (i.hasExtra(EXTRA_ALERT)) nav.tab = Tab.ALERTS
+        if (i.action == Intent.ACTION_SEND) {
+            // A Play Store link shared to us: show what we know about that app.
+            val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            Regex("id=([A-Za-z0-9_.]+)").find(text)?.groupValues?.get(1)?.let { pendingApp = it }
+        }
+    }
+
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun icon(pkg: String): ImageBitmap? {
+        icons[pkg]?.let { return it }
+        if (pkg in missing) return null
+        val d = TrackerMapApp.graph.catalog.icon(pkg)
+        val b = d?.let { runCatching { it.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
+        if (b == null) missing += pkg else icons[pkg] = b
+        return b
+    }
+
+    companion object {
+        const val EXTRA_APP = "app"
+        const val EXTRA_ALERT = "alert"
+    }
+}

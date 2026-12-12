@@ -1,0 +1,222 @@
+package com.ailegr.trackermap.ui.model
+
+import com.ailegr.trackermap.core.insight.AppScore
+import com.ailegr.trackermap.core.insight.HourBucket
+import com.ailegr.trackermap.core.insight.Receipt
+import com.ailegr.trackermap.core.model.AlertAction
+import com.ailegr.trackermap.core.model.AlertKind
+import com.ailegr.trackermap.core.model.Severity
+
+/*
+ * Plain state the screens draw. No Android types here, so the whole UI can be previewed and
+ * checked on a desktop JVM as well as on the phone.
+ */
+
+enum class Tone { NORMAL, NEW, RISKY, BLOCKED }
+
+data class LiveEvent(
+    val id: Long,
+    val atMs: Long,
+    val pkg: String?,
+    val appLabel: String,
+    val destination: String,
+    val owner: String,
+    val countryCode: String?,
+    val countryName: String,
+    val flag: String,
+    val isTracker: Boolean,
+    val blocked: Boolean,
+    val upBytes: Long,
+    val downBytes: Long,
+    val tone: Tone,
+    /** One plain sentence, e.g. "Instagram → graph.facebook.com (Meta, Ireland)". */
+    val sentence: String,
+)
+
+/** A glowing line from home to a country on the globe. */
+data class Arc(val countryCode: String, val lat: Double, val lon: Double, val weight: Float, val tone: Tone)
+
+data class AlertUi(
+    val key: String,
+    val kind: AlertKind,
+    val severity: Severity,
+    val title: String,
+    val body: String,
+    val whenText: String,
+    val pkg: String?,
+    val appLabel: String?,
+    val actions: List<AlertAction>,
+)
+
+data class PulseState(
+    val vpnOn: Boolean = false,
+    val starting: Boolean = false,
+    val connections: Int = 0,
+    val trackers: Int = 0,
+    val blocked: Int = 0,
+    val companies: Int = 0,
+    val countries: Int = 0,
+    val apps: Int = 0,
+    val upRate: Long = 0,
+    val downRate: Long = 0,
+    val todayBytes: Long = 0,
+    val mobileBytes: Long = 0,
+    val mobileCost: String = "₹0",
+    /** The plan's daily allowance, for the data ring. */
+    val dailyPlanBytes: Long = 2_000_000_000,
+    val phoneScore: Int = 100,
+    val homeLat: Double = 22.57,
+    val homeLon: Double = 88.36,
+    val arcs: List<Arc> = emptyList(),
+    val topAlerts: List<AlertUi> = emptyList(),
+    val feed: List<LiveEvent> = emptyList(),
+    /** Private DNS hides names from us; we suggest turning it to Automatic. */
+    val privateDnsWarning: Boolean = false,
+    val landLat: FloatArray = FloatArray(0),
+    val landLon: FloatArray = FloatArray(0),
+) {
+    // FloatArray fields break data-class equality; compare by identity, which is what we want here.
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = System.identityHashCode(this)
+}
+
+enum class AppSort { DATA, RISK, NEWEST_CHANGE, TRACKERS }
+
+data class AppRow(
+    val pkg: String,
+    val label: String,
+    val isSystem: Boolean,
+    val score: Int,
+    val grade: String,
+    val bytesUp: Long,
+    val bytesDown: Long,
+    val trackers: Int,
+    val companies: Int,
+    val lastSeenMs: Long,
+    val lastSeenText: String,
+    val spark: List<Long>,
+    val blocked: Boolean,
+    val quarantined: Boolean,
+    /** Something changed recently (an update added trackers, a new server appeared). */
+    val changed: Boolean,
+)
+
+data class CompanyNode(
+    val name: String,
+    val isTracker: Boolean,
+    val category: String?,
+    val bytes: Long,
+    val connections: Int,
+    val countries: List<String>,
+    val companyId: String?,
+    val blocked: Boolean,
+)
+
+data class DomainRow(
+    val host: String,
+    val owner: String,
+    val flag: String,
+    val countryName: String,
+    val connections: Int,
+    val bytes: Long,
+    val isTracker: Boolean,
+    val blocked: Boolean,
+)
+
+data class VersionUi(val versionName: String, val whenText: String, val newTrackers: List<String>, val goneTrackers: List<String>)
+
+data class AppControls(
+    val blockedAlways: Boolean = false,
+    val blockedMobile: Boolean = false,
+    val blockedScreenOff: Boolean = false,
+    val quarantined: Boolean = false,
+    /** Daily mobile data limit in MB, or 0 for none. */
+    val budgetMb: Int = 0,
+    val canBlockCompanies: Boolean = true,
+)
+
+data class AppDetailState(
+    val pkg: String,
+    val label: String,
+    val versionName: String = "",
+    val installedText: String = "",
+    val score: AppScore? = null,
+    val companies: List<CompanyNode> = emptyList(),
+    val domains: List<DomainRow> = emptyList(),
+    val versions: List<VersionUi> = emptyList(),
+    val permissions: List<String> = emptyList(),
+    val nightUpload: Long = 0,
+    val totalUp: Long = 0,
+    val totalDown: Long = 0,
+    val mobileCost: String = "",
+    val controls: AppControls = AppControls(),
+    val loading: Boolean = true,
+)
+
+data class NightAppUi(val pkg: String, val label: String, val up: Long, val down: Long, val connections: Int, val timeText: String)
+
+data class NightState(
+    val dayLabel: String = "Last night",
+    val hours: List<HourBucket> = emptyList(),
+    val quietFrom: Int = 1,
+    val quietTo: Int = 5,
+    val apps: List<NightAppUi> = emptyList(),
+    val screenOffBytes: Long = 0,
+    /** Hours (0-23) the screen was off for most of. */
+    val screenOffHours: Set<Int> = emptySet(),
+)
+
+data class FindingUi(val pkg: String, val label: String, val severity: Severity, val reasons: List<String>)
+
+data class ScanState(
+    val running: Boolean = false,
+    val headline: String? = null,
+    val appsChecked: Int = 0,
+    val findings: List<FindingUi> = emptyList(),
+    val lastScanText: String? = null,
+)
+
+data class ReceiptState(val receipt: Receipt? = null, val weeklySummary: String? = null)
+
+data class FirstContactUi(val appLabel: String, val domain: String, val owner: String, val flag: String, val whenText: String, val isTracker: Boolean)
+
+data class SettingsState(
+    val vpnOn: Boolean = false,
+    val blockQuic: Boolean = true,
+    val blockTrackers: Boolean = false,
+    val fullBlockingAvailable: Boolean = true,
+    val quarantineNewApps: Boolean = false,
+    val planRupees: Double = 299.0,
+    val planGbPerDay: Double = 2.0,
+    val planDays: Int = 28,
+    val notifyNewTrackers: Boolean = true,
+    val notifyNight: Boolean = true,
+    val notifySafety: Boolean = true,
+    val crowdOptIn: Boolean = false,
+    val crowdServer: String = "",
+    val capturePcap: Boolean = false,
+    val desktopServer: Boolean = false,
+    val desktopAddress: String? = null,
+    val historyDays: Int = 7,
+    val isPro: Boolean = true,
+    val storeLabel: String = "Open source",
+    val privateDnsWarning: Boolean = false,
+    val usageAccess: Boolean = false,
+    val dataNotice: String = "",
+)
+
+/** Everything the app draws at one moment, so the whole UI is a function of plain values. */
+data class Screens(
+    val onboarded: Boolean = true,
+    val pulse: PulseState = PulseState(),
+    val apps: List<AppRow> = emptyList(),
+    val sort: AppSort = AppSort.DATA,
+    val showSystem: Boolean = false,
+    val detail: AppDetailState? = null,
+    val night: NightState = NightState(),
+    val alerts: List<AlertUi> = emptyList(),
+    val contacts: List<FirstContactUi> = emptyList(),
+    val scan: ScanState = ScanState(),
+    val receipt: ReceiptState = ReceiptState(),
+    val settings: SettingsState = SettingsState(),
+)

@@ -1,0 +1,94 @@
+package com.ailegr.trackermap.data
+
+import android.content.Context
+import com.ailegr.trackermap.core.insight.Plan
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/** The person's choices. Kept in SharedPreferences and mirrored in a StateFlow for the UI. */
+data class Prefs(
+    val onboarded: Boolean = false,
+    val disclosureAccepted: Boolean = false,
+    val vpnWanted: Boolean = false,
+    /** Drop QUIC so apps fall back to TCP, where we can read the server name. */
+    val blockQuic: Boolean = true,
+    val planRupees: Double = 299.0,
+    val planGbPerDay: Double = 2.0,
+    val planDays: Int = 28,
+    val quarantineNewApps: Boolean = false,
+    val blockTrackers: Boolean = false,
+    val notifyNewTrackers: Boolean = true,
+    val notifyNight: Boolean = true,
+    val notifySafety: Boolean = true,
+    val quietFromHour: Int = 1,
+    val quietToHour: Int = 5,
+    val crowdOptIn: Boolean = false,
+    val crowdServer: String = "",
+    val capturePcap: Boolean = false,
+    val desktopServer: Boolean = false,
+    val desktopPin: String = "",
+) {
+    val plan get() = Plan(planRupees, planGbPerDay, planDays)
+}
+
+class Settings(context: Context) {
+    private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val state = MutableStateFlow(read())
+    val prefs: StateFlow<Prefs> = state.asStateFlow()
+    val now: Prefs get() = state.value
+
+    fun update(change: (Prefs) -> Prefs) {
+        synchronized(this) {
+            val p = change(state.value)
+            write(p)
+            state.value = p
+        }
+    }
+
+    private fun read() = Prefs(
+        onboarded = sp.getBoolean("onboarded", false),
+        disclosureAccepted = sp.getBoolean("disclosure", false),
+        vpnWanted = sp.getBoolean("vpn_wanted", false),
+        blockQuic = sp.getBoolean("block_quic", true),
+        planRupees = sp.getFloat("plan_rupees", 299f).toDouble(),
+        planGbPerDay = sp.getFloat("plan_gb_day", 2f).toDouble(),
+        planDays = sp.getInt("plan_days", 28),
+        quarantineNewApps = sp.getBoolean("quarantine_new", false),
+        blockTrackers = sp.getBoolean("block_trackers", false),
+        notifyNewTrackers = sp.getBoolean("notify_new_trackers", true),
+        notifyNight = sp.getBoolean("notify_night", true),
+        notifySafety = sp.getBoolean("notify_safety", true),
+        quietFromHour = sp.getInt("quiet_from", 1),
+        quietToHour = sp.getInt("quiet_to", 5),
+        crowdOptIn = sp.getBoolean("crowd_opt_in", false),
+        crowdServer = sp.getString("crowd_server", "") ?: "",
+        capturePcap = sp.getBoolean("capture_pcap", false),
+        desktopServer = sp.getBoolean("desktop_server", false),
+        desktopPin = sp.getString("desktop_pin", "") ?: "",
+    )
+
+    private fun write(p: Prefs) {
+        sp.edit()
+            .putBoolean("onboarded", p.onboarded)
+            .putBoolean("disclosure", p.disclosureAccepted)
+            .putBoolean("vpn_wanted", p.vpnWanted)
+            .putBoolean("block_quic", p.blockQuic)
+            .putFloat("plan_rupees", p.planRupees.toFloat())
+            .putFloat("plan_gb_day", p.planGbPerDay.toFloat())
+            .putInt("plan_days", p.planDays)
+            .putBoolean("quarantine_new", p.quarantineNewApps)
+            .putBoolean("block_trackers", p.blockTrackers)
+            .putBoolean("notify_new_trackers", p.notifyNewTrackers)
+            .putBoolean("notify_night", p.notifyNight)
+            .putBoolean("notify_safety", p.notifySafety)
+            .putInt("quiet_from", p.quietFromHour)
+            .putInt("quiet_to", p.quietToHour)
+            .putBoolean("crowd_opt_in", p.crowdOptIn)
+            .putString("crowd_server", p.crowdServer)
+            .putBoolean("capture_pcap", p.capturePcap)
+            .putBoolean("desktop_server", p.desktopServer)
+            .putString("desktop_pin", p.desktopPin)
+            .apply()
+    }
+}

@@ -1,0 +1,92 @@
+package com.ailegr.trackermap.core
+
+import com.ailegr.trackermap.core.intel.Domains
+import com.ailegr.trackermap.core.intel.Intel
+import com.ailegr.trackermap.core.net.IpAddr
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.io.File
+
+/** Runs against the real generated data in app/src/main/assets/intel. */
+class IntelTest {
+    companion object {
+        lateinit var intel: Intel
+
+        @BeforeClass @JvmStatic
+        fun load() {
+            val dir = listOf("app/src/main/assets/intel", "../app/src/main/assets/intel", "../../app/src/main/assets/intel")
+                .map { File(it) }.firstOrNull { File(it, "trackers.tsv").exists() }
+            assumeTrue("intel assets not built", dir != null)
+            intel = Intel.loadDir(dir!!)
+        }
+    }
+
+    @Test fun trackersMatchSubdomains() {
+        val t = intel.trackers.match("app-measurement.com") ?: intel.trackers.match("firebase-settings.crashlytics.com")
+        assertNotNull(t)
+        val dc = intel.trackers.match("x.y.doubleclick.net")
+        assertNotNull(dc)
+        assertEquals("Google", dc!!.company.name)
+        assertTrue(dc.isTracking)
+        assertNull(intel.trackers.match("example.org"))
+        assertNull(intel.trackers.match("net"))
+        assertTrue(intel.trackers.domainCount > 4000)
+    }
+
+    @Test fun countriesAndOwners() {
+        val google = IpAddr.parse("8.8.8.8")!!
+        assertEquals("US", intel.ipIntel.country(google))
+        assertEquals(15169, intel.ipIntel.asn(google))
+        assertEquals("Google", intel.ipIntel.networkOwner(15169))
+        val cf = IpAddr.parse("1.1.1.1")!!
+        assertEquals(13335, intel.ipIntel.asn(cf))
+        assertNull(intel.ipIntel.country(IpAddr.parse("192.168.1.10")!!))
+        val v6 = IpAddr.parse("2001:4860:4860::8888")!!
+        assertEquals("US", intel.ipIntel.country(v6))
+        assertEquals(15169, intel.ipIntel.asn(v6))
+        assertEquals("India", intel.countries.name("IN"))
+        assertEquals("🇮🇳", intel.countries["IN"]!!.flag)
+        assertTrue(intel.land.size > 2000)
+    }
+
+    @Test fun describeCombinesEverything() {
+        val d = intel.describe("googleads.g.doubleclick.net", IpAddr.parse("142.250.183.2"))
+        assertTrue(d.isTracker)
+        assertEquals("Google", d.owner)
+        assertEquals("advertising", d.category)
+        val plain = intel.describe("api.whatsapp.net", IpAddr.parse("157.240.1.60"))
+        assertTrue(plain.owner, plain.owner.startsWith("Meta") || plain.owner.startsWith("WhatsApp"))
+        val unknown = intel.describe(null, IpAddr.parse("8.8.4.4"))
+        assertEquals("Google", unknown.owner)
+    }
+
+    @Test fun stalkerware() {
+        val hit = intel.stalkerware.byIp("69.64.74.239")
+        assertNotNull(hit)
+        assertNotNull(intel.stalkerware.byHost("sub.1ca43.appspot.com"))
+        assertTrue(intel.stalkerware.packageCount > 300)
+    }
+
+    @Test fun domains() {
+        assertEquals("facebook.com", Domains.registrable("a.b.graph.facebook.com"))
+        assertEquals("example.co.in", Domains.registrable("api.example.co.in"))
+        assertEquals("1.2.3.4", Domains.registrable("1.2.3.4"))
+        assertTrue(Domains.randomness("x7f9q2kdzp.xyz") > 0.55)
+        assertTrue(Domains.randomness("api.instagram.com") < 0.55)
+        assertTrue(Domains.randomness("graph.facebook.com") < 0.55)
+        assertTrue(Domains.randomness("www.flipkart.com") < 0.55)
+        assertTrue(Domains.randomness("qkxzvbnmtr.top") > 0.55)
+        // Real tracker and company domains should almost never look random.
+        val names = File(listOf("app/src/main/assets/intel", "../app/src/main/assets/intel", "../../app/src/main/assets/intel")
+            .first { File(it, "trackers.tsv").exists() }, "trackers.tsv").readLines()
+            .filter { it.startsWith("D\t") }.map { it.split('\t')[1] }
+        val flagged = names.filter { Domains.randomness(it) >= 0.55 }
+        println("random-looking among ${names.size} real domains: ${flagged.size} e.g. ${flagged.take(15)}")
+        assertTrue(flagged.size < names.size * 0.05)
+    }
+}

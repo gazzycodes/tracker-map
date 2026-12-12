@@ -1,0 +1,417 @@
+package com.ailegr.trackermap
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.net.VpnService
+import android.provider.Settings
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.ailegr.trackermap.core.insight.AppScore
+import com.ailegr.trackermap.core.insight.Format
+import com.ailegr.trackermap.core.insight.NightTimeline
+import com.ailegr.trackermap.core.insight.Scores
+import com.ailegr.trackermap.core.insight.UpdateDiff
+import com.ailegr.trackermap.core.intel.Domains
+import com.ailegr.trackermap.core.model.Alert
+import com.ailegr.trackermap.core.model.AlertAction
+import com.ailegr.trackermap.core.model.NetType
+import com.ailegr.trackermap.core.model.Perm
+import com.ailegr.trackermap.core.model.Severity
+import com.ailegr.trackermap.core.rules.BlockingLevel
+import com.ailegr.trackermap.core.rules.Target
+import com.ailegr.trackermap.core.rules.When
+import com.ailegr.trackermap.share.Share
+import com.ailegr.trackermap.ui.model.AlertUi
+import com.ailegr.trackermap.ui.model.AppControls
+import com.ailegr.trackermap.ui.model.AppDetailState
+import com.ailegr.trackermap.ui.model.AppRow
+import com.ailegr.trackermap.ui.model.AppSort
+import com.ailegr.trackermap.ui.model.CompanyNode
+import com.ailegr.trackermap.ui.model.DomainRow
+import com.ailegr.trackermap.ui.model.FindingUi
+import com.ailegr.trackermap.ui.model.FirstContactUi
+import com.ailegr.trackermap.ui.model.NightAppUi
+import com.ailegr.trackermap.ui.model.NightState
+import com.ailegr.trackermap.ui.model.PulseState
+import com.ailegr.trackermap.ui.model.ReceiptState
+import com.ailegr.trackermap.ui.model.ScanState
+import com.ailegr.trackermap.ui.model.SettingsState
+import com.ailegr.trackermap.ui.model.SystemScreen
+import com.ailegr.trackermap.ui.model.UiActions
+import com.ailegr.trackermap.ui.model.VersionUi
+import com.ailegr.trackermap.vpn.TrackerVpnService
+import com.ailegr.trackermap.vpn.VpnStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
+
+/** Things only the activity can do: show the VPN permission dialog, open another screen. */
+sealed class UiEvent {
+    class NeedVpnPermission(val intent: Intent) : UiEvent()
+    class Launch(val intent: Intent) : UiEvent()
+    class Toast(val text: String) : UiEvent()
+}
+
+/**
+ * Feeds every screen from the database and the live hub. Plain ViewModel with the app graph,
+ * so there's no injection framework to learn.
+ */
+class MainViewModel(private val app: Application) : ViewModel(), UiActions {
+    private val graph = TrackerMapApp.graph
+    private val db = graph.db
+    private val zone = ZoneId.systemDefault()
+
+    private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<UiEvent> = _events
+
+    private val _pulse = MutableStateFlow(PulseState())
+    val pulse: StateFlow<PulseState> = _pulse.asStateFlow()
+    private val _apps = MutableStateFlow<List<AppRow>>(emptyList())
+    val apps: StateFlow<List<AppRow>> = _apps.asStateFlow()
+    private val _sort = MutableStateFlow(AppSort.DATA)
+    val sort: StateFlow<AppSort> = _sort.asStateFlow()
+    private val _showSystem = MutableStateFlow(false)
+    val showSystem: StateFlow<Boolean> = _showSystem.asStateFlow()
+    private val _detail = MutableStateFlow<AppDetailState?>(null)
+    val detail: StateFlow<AppDetailState?> = _detail.asStateFlow()
+    private val _night = MutableStateFlow(NightState())
+    val night: StateFlow<NightState> = _night.asStateFlow()
+    private val _alerts = MutableStateFlow<List<AlertUi>>(emptyList())
+    val alerts: StateFlow<List<AlertUi>> = _alerts.asStateFlow()
+    private val _contacts = MutableStateFlow<List<FirstContactUi>>(emptyList())
+    val contacts: StateFlow<List<FirstContactUi>> = _contacts.asStateFlow()
+    private val _scan = MutableStateFlow(ScanState())
+    val scan: StateFlow<ScanState> = _scan.asStateFlow()
+    private val _receipt = MutableStateFlow(ReceiptState())
+    val receipt: StateFlow<ReceiptState> = _receipt.asStateFlow()
+    private val _settings = MutableStateFlow(SettingsState())
+    val settings: StateFlow<SettingsState> = _settings.asStateFlow()
+    val onboarded: StateFlow<Boolean> get() = _onboarded
+    private val _onboarded = MutableStateFlow(graph.settings.now.onboarded)
+
+    private var receiptDay = 0 // 0 = today, -1 = yesterday ...
+    private var scoreCache: Map<String, AppScore> = emptyMap()
+
+    init {
+        viewModelScope.launch { graph.live.snapshot.collect { updatePulse() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            while (isActive) {
+                runCatching { refreshSlow() }
+                delay(15_000)
+            }
+        }
+        viewModelScope.launch { graph.settings.prefs.collect { refreshSettings() } }
+        viewModelScope.launch(Dispatchers.IO) { graph.analyzer.lastScan?.let { showScan(it) } }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Building screen state
+
+    private fun alertUi(a: Alert) = AlertUi(
+        a.key, a.kind, a.severity, a.title, a.body, Format.minutesAgo(System.currentTimeMillis(), a.atMs), a.packageName,
+        a.packageName?.let { graph.catalog.label(it) }, a.actions,
+    )
+
+    private fun updatePulse() {
+        val s = graph.live.snapshot.value
+        val intel = graph.intelOrEmpty
+        val t = s.today
+        val alerts = _alerts.value
+        _pulse.value = PulseState(
+            vpnOn = s.status == VpnStatus.ON,
+            starting = s.status == VpnStatus.STARTING,
+            connections = t.connections, trackers = t.trackers, blocked = t.blocked,
+            companies = t.companies.size, countries = t.countries.size, apps = t.apps.size,
+            upRate = s.upRate, downRate = s.downRate, todayBytes = t.bytes, mobileBytes = t.mobileBytes,
+            mobileCost = Format.rupees(graph.settings.now.plan.cost(t.mobileBytes)),
+            dailyPlanBytes = (graph.settings.now.planGbPerDay * 1e9).toLong(),
+            phoneScore = _pulse.value.phoneScore,
+            arcs = s.arcs,
+            topAlerts = alerts.sortedWith(compareByDescending<AlertUi> { it.severity }).take(3),
+            feed = s.feed,
+            privateDnsWarning = s.privateDns,
+            landLat = intel.land.lat, landLon = intel.land.lon,
+        )
+    }
+
+    /** Things that come from the database: refreshed every 15 s and after actions. */
+    private suspend fun refreshSlow() {
+        val now = System.currentTimeMillis()
+        val today = graph.analyzer.dayStart(now)
+        _alerts.value = db.alerts(100).map(::alertUi)
+        scoreCache = graph.analyzer.scores(now - 7 * DAY)
+        val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, db.flows(today))
+        withContext(Dispatchers.Main) { _pulse.value = _pulse.value.copy(phoneScore = phone); updatePulse() }
+        refreshApps(now)
+        refreshNight(now)
+        refreshReceipt()
+        _contacts.value = db.contacts(now - 2 * DAY, 100).map { c ->
+            val country = graph.intelOrEmpty.countries[c.cc]
+            FirstContactUi(graph.catalog.label(c.pkg), c.domain, c.owner, country?.flag ?: "🌐", Format.minutesAgo(now, c.atMs), c.tracker)
+        }
+        _detail.value?.let { loadDetail(it.pkg) }
+    }
+
+    private fun isSystem(pkg: String) = pkg.startsWith("android") || graph.catalog[pkg]?.isSystem == true
+
+    private fun refreshApps(now: Long) {
+        val from = now - 7 * DAY
+        val totals = db.appTotals(from)
+        val rules = db.rules()
+        val quarantined = db.quarantined()
+        val changed = db.versions(sinceMs = now - 3 * DAY).map { it.packageName }.toSet() +
+            db.contacts(now - DAY, 500).filter { it.tracker }.map { it.pkg }
+        val rows = totals.map { t ->
+            val info = graph.catalog[t.pkg]
+            val score = scoreCache[t.pkg]
+            AppRow(
+                pkg = t.pkg, label = graph.catalog.label(t.pkg), isSystem = isSystem(t.pkg),
+                score = score?.score ?: 100, grade = score?.grade ?: "A",
+                bytesUp = t.up, bytesDown = t.down, trackers = score?.trackerCompanies ?: 0, companies = t.companies,
+                lastSeenMs = t.lastMs, lastSeenText = Format.minutesAgo(now, t.lastMs),
+                spark = db.appSparkline(t.pkg, now - DAY, 24, 3_600_000L).toList(),
+                blocked = rules.any { r -> !r.allow && r.forApp == null && (r.target as? Target.App)?.packageName == t.pkg && r.whenever == When.ALWAYS },
+                quarantined = t.pkg in quarantined,
+                changed = t.pkg in changed && info?.isSystem != true,
+            )
+        }
+        _apps.value = sortApps(rows)
+    }
+
+    private fun sortApps(rows: List<AppRow>): List<AppRow> {
+        val visible = if (_showSystem.value) rows else rows.filter { !it.isSystem }
+        return when (_sort.value) {
+            AppSort.DATA -> visible.sortedByDescending { it.bytesUp + it.bytesDown }
+            AppSort.RISK -> visible.sortedBy { it.score }
+            AppSort.NEWEST_CHANGE -> visible.sortedWith(compareByDescending<AppRow> { it.changed }.thenByDescending { it.lastSeenMs })
+            AppSort.TRACKERS -> visible.sortedByDescending { it.trackers }
+        }
+    }
+
+    private fun refreshNight(now: Long) {
+        val p = graph.settings.now
+        val hour = Instant.ofEpochMilli(now).atZone(zone).hour
+        // Before the quiet hours end, show the previous night.
+        val day = graph.analyzer.dayStart(now) - if (hour < p.quietToHour) DAY else 0
+        val flows = db.flows(day, day + DAY)
+        val r = NightTimeline.build(flows, day, zone, p.quietFromHour, p.quietToHour)
+        val fmt = SimpleDateFormat("h:mm a", Locale.ENGLISH)
+        _night.value = NightState(
+            dayLabel = if (day == graph.analyzer.dayStart(now)) "Last night" else "The night before",
+            hours = r.hours, quietFrom = r.quietFrom, quietTo = r.quietTo,
+            apps = r.quietHourApps.map { a -> NightAppUi(a.packageName, graph.catalog.label(a.packageName), a.bytesUp, a.bytesDown, a.connections, "${fmt.format(Date(a.firstMs))} to ${fmt.format(Date(a.lastMs))}") },
+            screenOffBytes = r.hours.sumOf { it.screenOffBytes },
+            screenOffHours = r.hours.filter { it.screenOffBytes > it.screenOnBytes && it.connections > 0 }.map { it.hour }.toSet(),
+        )
+    }
+
+    private fun refreshReceipt() {
+        val now = System.currentTimeMillis()
+        val day = graph.analyzer.dayStart(now) + receiptDay * DAY
+        val r = graph.analyzer.receipt(day)
+        _receipt.value = ReceiptState(r, null)
+    }
+
+    private fun loadDetail(pkg: String) {
+        val now = System.currentTimeMillis()
+        val info = graph.catalog[pkg]
+        val flows = db.flows(now - 7 * DAY, pkg = pkg)
+        val intel = graph.intelOrEmpty
+        val rules = db.rules()
+        fun appRule(w: When) = rules.any { !it.allow && it.forApp == null && (it.target as? Target.App)?.packageName == pkg && it.whenever == w }
+        val blockedCompanies = rules.filter { !it.allow && (it.forApp == null || it.forApp == pkg) }.mapNotNull { (it.target as? Target.Company)?.companyId }.toSet()
+        val companies = flows.groupBy { it.owner }.map { (owner, fs) ->
+            CompanyNode(owner, fs.any { it.isTracker }, fs.firstNotNullOfOrNull { it.category }, fs.sumOf { it.bytes }, fs.size,
+                fs.mapNotNull { it.countryCode }.distinct(), fs.firstNotNullOfOrNull { it.companyId }, fs.firstNotNullOfOrNull { it.companyId } in blockedCompanies)
+        }.sortedWith(compareByDescending<CompanyNode> { it.isTracker }.thenByDescending { it.connections })
+        val domains = flows.groupBy { it.host?.let(Domains::registrable) ?: it.ip }.map { (d, fs) ->
+            val c = intel.countries[fs.firstNotNullOfOrNull { it.countryCode }]
+            DomainRow(d, fs.first().owner, c?.flag ?: "🌐", c?.name ?: "", fs.size, fs.sumOf { it.bytes }, fs.any { it.isTracker }, fs.all { it.blocked })
+        }.sortedByDescending { it.connections }
+        val versions = db.versions(pkg)
+        val changes = UpdateDiff.compute(versions, db.flows(now - 60 * DAY, pkg = pkg)).associateBy { it.toVersion }
+        val versionUi = versions.asReversed().map { v ->
+            val c = changes[v.versionName]
+            VersionUi(v.versionName, Format.minutesAgo(now, v.sinceMs), c?.newTrackerCompanies.orEmpty(), c?.goneTrackerCompanies.orEmpty())
+        }
+        val mobile = flows.filter { it.net == NetType.MOBILE }.sumOf { it.bytes }
+        _detail.value = AppDetailState(
+            pkg = pkg, label = graph.catalog.label(pkg), versionName = info?.versionName ?: "",
+            installedText = info?.let { "Installed " + Format.minutesAgo(now, it.firstInstallMs) } ?: "",
+            score = Scores.app(info, pkg, flows), companies = companies, domains = domains, versions = versionUi,
+            permissions = info?.permissions?.map(Perm::label)?.sorted().orEmpty(),
+            nightUpload = flows.filter { !it.screenOn }.sumOf { it.bytesUp },
+            totalUp = flows.sumOf { it.bytesUp }, totalDown = flows.sumOf { it.bytesDown },
+            mobileCost = Format.rupees(graph.settings.now.plan.cost(mobile)),
+            controls = AppControls(
+                blockedAlways = appRule(When.ALWAYS), blockedMobile = appRule(When.ON_MOBILE), blockedScreenOff = appRule(When.SCREEN_OFF),
+                quarantined = pkg in db.quarantined(), budgetMb = ((db.budgets()[pkg] ?: 0L) / 1_000_000).toInt(),
+                canBlockCompanies = StoreConfig.blockingLevel == BlockingLevel.FULL,
+            ),
+            loading = false,
+        )
+    }
+
+    private fun refreshSettings() {
+        val p = graph.settings.now
+        _onboarded.value = p.onboarded
+        _settings.value = SettingsState(
+            vpnOn = graph.live.snapshot.value.status == VpnStatus.ON,
+            blockQuic = p.blockQuic, blockTrackers = p.blockTrackers,
+            fullBlockingAvailable = StoreConfig.blockingLevel == BlockingLevel.FULL,
+            quarantineNewApps = p.quarantineNewApps, planRupees = p.planRupees, planGbPerDay = p.planGbPerDay, planDays = p.planDays,
+            notifyNewTrackers = p.notifyNewTrackers, notifyNight = p.notifyNight, notifySafety = p.notifySafety,
+            crowdOptIn = p.crowdOptIn, crowdServer = p.crowdServer, capturePcap = p.capturePcap,
+            desktopServer = p.desktopServer,
+            desktopAddress = if (p.desktopServer) com.ailegr.trackermap.lan.LanServer.addressFor(p.desktopPin) else null,
+            historyDays = graph.entitlements.historyDays, isPro = graph.entitlements.isPro,
+            storeLabel = if (BuildConfig.STORE == "play") "Google Play" else "Open source",
+            privateDnsWarning = graph.live.snapshot.value.privateDns,
+            dataNotice = "Tracker data: AdGuard companies database, based on WhoTracks.Me (CC BY-SA 4.0). Spyware list: Echap stalkerware-indicators (CC BY 4.0). " +
+                "Countries and networks: ip-location-db (public domain). Map: Natural Earth.",
+        )
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Actions
+
+    private fun io(block: suspend () -> Unit) = viewModelScope.launch(Dispatchers.IO) { runCatching { block() } }
+    private fun rulesChanged() { graph.notifyRulesChanged(); io { refreshSlow() } }
+
+    override fun toggleVpn(on: Boolean) {
+        if (!on) { TrackerVpnService.stop(app); return }
+        val ask = VpnService.prepare(app)
+        if (ask != null) _events.tryEmit(UiEvent.NeedVpnPermission(ask)) else TrackerVpnService.start(app)
+    }
+
+    fun vpnPermissionResult(granted: Boolean) {
+        if (granted) TrackerVpnService.start(app) else _events.tryEmit(UiEvent.Toast("Tracker Map needs the VPN permission to see connections."))
+    }
+
+    override fun openApp(pkg: String) {
+        _detail.value = AppDetailState(pkg, graph.catalog.label(pkg))
+        io { loadDetail(pkg) }
+    }
+
+    override fun closeApp() { _detail.value = null }
+
+    override fun setAppSort(sort: AppSort) { _sort.value = sort; _apps.value = sortApps(_apps.value); io { refreshApps(System.currentTimeMillis()) } }
+    override fun setShowSystemApps(show: Boolean) { _showSystem.value = show; io { refreshApps(System.currentTimeMillis()) } }
+
+    override fun blockApp(pkg: String, always: Boolean, mobile: Boolean, screenOff: Boolean) = io {
+        for ((w, on) in listOf(When.ALWAYS to always, When.ON_MOBILE to mobile, When.SCREEN_OFF to screenOff)) {
+            db.rules().filter { !it.allow && it.forApp == null && (it.target as? Target.App)?.packageName == pkg && it.whenever == w }.forEach { db.deleteRule(it.id) }
+            if (on) db.addRule(Target.App(pkg), w)
+        }
+        rulesChanged()
+    }.let { }
+
+    override fun blockCompany(pkg: String?, companyId: String, name: String, block: Boolean) = io {
+        db.rules().filter { (it.target as? Target.Company)?.companyId == companyId && it.forApp == pkg }.forEach { db.deleteRule(it.id) }
+        if (block) db.addRule(Target.Company(companyId, name), When.ALWAYS, forApp = pkg)
+        rulesChanged()
+    }.let { }
+
+    override fun setQuarantine(pkg: String, on: Boolean) = io { db.setQuarantine(pkg, on, System.currentTimeMillis()); rulesChanged() }.let { }
+
+    override fun setBudget(pkg: String, mb: Int) = io { db.setBudget(pkg, if (mb <= 0) null else mb * 1_000_000L); rulesChanged() }.let { }
+
+    override fun alertAction(key: String, action: AlertAction, pkg: String?) {
+        when (action) {
+            AlertAction.BLOCK_APP -> if (pkg != null) { blockApp(pkg, always = true, mobile = false, screenOff = false); dismissAlert(key) }
+            AlertAction.QUARANTINE -> if (pkg != null) { setQuarantine(pkg, true); dismissAlert(key) }
+            AlertAction.IGNORE -> dismissAlert(key)
+            AlertAction.OPEN_APP_DETAIL -> if (pkg != null) openApp(pkg)
+            AlertAction.OPEN_SETTINGS -> openSystemSettings(SystemScreen.APP_DETAILS, pkg)
+            AlertAction.UNINSTALL -> openSystemSettings(SystemScreen.UNINSTALL, pkg)
+            AlertAction.BLOCK_COMPANY -> if (pkg != null) openApp(pkg)
+        }
+    }
+
+    override fun dismissAlert(key: String) = io { db.dismissAlert(key); _alerts.value = db.alerts(100).map(::alertUi) }.let { }
+
+    override fun runScan() {
+        _scan.value = _scan.value.copy(running = true)
+        io {
+            val started = System.currentTimeMillis()
+            val r = graph.analyzer.scan()
+            delay((1_500 - (System.currentTimeMillis() - started)).coerceAtLeast(0)) // let the animation breathe
+            showScan(r)
+        }
+    }
+
+    private fun showScan(r: com.ailegr.trackermap.core.insight.ScanResult) {
+        _scan.value = ScanState(
+            running = false, headline = r.headline, appsChecked = r.appsChecked,
+            findings = r.findings.map { FindingUi(it.packageName, it.appLabel, it.severity, it.reasons) },
+            lastScanText = "Checked ${r.appsChecked} apps " + Format.minutesAgo(System.currentTimeMillis(), r.atMs),
+        )
+    }
+
+    override fun shareReceipt() { _receipt.value.receipt?.let { Share.shareReceipt(app, it) } }
+    override fun previousDay() { receiptDay -= 1; io { refreshReceipt() } }
+    override fun nextDay() { if (receiptDay < 0) receiptDay += 1; io { refreshReceipt() } }
+
+    override fun exportCsv() = io {
+        val flows = db.flows(System.currentTimeMillis() - graph.entitlements.historyDays * DAY)
+        withContext(Dispatchers.Main) { Share.exportCsv(app, flows) { graph.catalog.label(it) } }
+    }.let { }
+
+    override fun sharePcap() {
+        if (!Share.sharePcaps(app)) _events.tryEmit(UiEvent.Toast("No capture yet. Turn on packet capture and restart monitoring."))
+    }
+
+    override fun openSystemSettings(which: SystemScreen, pkg: String?) {
+        val i = when (which) {
+            SystemScreen.APP_DETAILS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${pkg ?: app.packageName}"))
+            SystemScreen.UNINSTALL -> Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
+            SystemScreen.PRIVATE_DNS -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            SystemScreen.VPN -> Intent(Settings.ACTION_VPN_SETTINGS)
+            SystemScreen.USAGE_ACCESS -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            SystemScreen.NOTIFICATIONS -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+        }
+        _events.tryEmit(UiEvent.Launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+    }
+
+    override fun updateSettings(change: (SettingsState) -> SettingsState) {
+        val n = change(_settings.value)
+        val restartNeeded = n.blockQuic != _settings.value.blockQuic || n.capturePcap != _settings.value.capturePcap
+        graph.settings.update {
+            it.copy(
+                blockQuic = n.blockQuic, blockTrackers = n.blockTrackers && n.fullBlockingAvailable, quarantineNewApps = n.quarantineNewApps,
+                planRupees = n.planRupees, planGbPerDay = n.planGbPerDay, planDays = n.planDays,
+                notifyNewTrackers = n.notifyNewTrackers, notifyNight = n.notifyNight, notifySafety = n.notifySafety,
+                crowdOptIn = n.crowdOptIn, crowdServer = n.crowdServer.trim(), capturePcap = n.capturePcap, desktopServer = n.desktopServer,
+            )
+        }
+        if (restartNeeded && graph.live.snapshot.value.status == VpnStatus.ON) {
+            TrackerVpnService.stop(app)
+            viewModelScope.launch { delay(1_200); TrackerVpnService.start(app) }
+        }
+    }
+
+    override fun clearHistory() = io { db.clearHistory(); graph.live.clearFeed(); refreshSlow() }.let { }
+
+    override fun finishOnboarding() {
+        graph.settings.update { it.copy(onboarded = true, disclosureAccepted = true) }
+        toggleVpn(true)
+    }
+
+    companion object {
+        const val DAY = 24 * 3_600_000L
+        @Suppress("unused") private val unusedSeverity = Severity.INFO
+    }
+}

@@ -1,0 +1,56 @@
+# Builds the installable debug APK (full "foss" version) in the cloud on every push to main,
+# or by hand from the Actions tab (Run workflow). The APK is attached to a GitHub release,
+# so it can be downloaded straight from the phone.
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests (core)
+        run: ./gradlew --no-daemon :core:test
+
+      - name: Build the debug APK
+        run: ./gradlew --no-daemon assembleFossDebug
+
+      - name: Rename the APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/foss/debug/*.apk "out/TrackerMap-${{ github.run_number }}.apk"
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TrackerMap-debug-apk
+          path: out/*.apk
+
+      - name: Publish as a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "build-${{ github.run_number }}" out/*.apk \
+            --title "Tracker Map build ${{ github.run_number }}" \
+            --notes "Debug build of commit ${GITHUB_SHA::7}. Open this page on your phone and tap the .apk file to download and install it." \
+            --latest

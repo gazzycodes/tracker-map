@@ -1,0 +1,333 @@
+package com.ailegr.trackermap.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.ailegr.trackermap.core.insight.PermissionGrant
+import com.ailegr.trackermap.core.model.Alert
+import com.ailegr.trackermap.core.model.AlertAction
+import com.ailegr.trackermap.core.model.AlertKind
+import com.ailegr.trackermap.core.model.AppInfo
+import com.ailegr.trackermap.core.model.AppVersion
+import com.ailegr.trackermap.core.model.Flow
+import com.ailegr.trackermap.core.model.NetType
+import com.ailegr.trackermap.core.model.Severity
+import com.ailegr.trackermap.core.rules.Rule
+import com.ailegr.trackermap.core.rules.Target
+import com.ailegr.trackermap.core.rules.When
+
+/**
+ * Everything is stored on the phone in one SQLite file, using the framework API (no extra libraries).
+ * Writes come from the recorder thread in batches; reads come from the UI and the analyzer.
+ */
+class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VERSION) {
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.enableWriteAheadLogging()
+    }
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE flows(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, pkg TEXT, start INTEGER, end_ INTEGER,
+                host TEXT, ip TEXT, port INTEGER, proto INTEGER, cc TEXT, asn INTEGER, owner TEXT, company TEXT,
+                category TEXT, tracker INTEGER, up INTEGER, down INTEGER, screen INTEGER, net INTEGER,
+                blocked INTEGER, random INTEGER, stalker INTEGER, reason TEXT)""",
+        )
+        db.execSQL("CREATE INDEX flows_start ON flows(start)")
+        db.execSQL("CREATE INDEX flows_pkg ON flows(pkg, start)")
+        db.execSQL(
+            """CREATE TABLE apps(
+                pkg TEXT PRIMARY KEY, uid INTEGER, label TEXT, version_code INTEGER, version_name TEXT,
+                first_install INTEGER, last_update INTEGER, system INTEGER, perms TEXT, hidden INTEGER,
+                installer TEXT, cert TEXT, removed INTEGER DEFAULT 0)""",
+        )
+        db.execSQL("CREATE TABLE versions(pkg TEXT, version_code INTEGER, version_name TEXT, since INTEGER, PRIMARY KEY(pkg, version_code))")
+        db.execSQL(
+            """CREATE TABLE alerts(
+                key TEXT PRIMARY KEY, kind TEXT, severity INTEGER, at INTEGER, pkg TEXT, title TEXT, body TEXT,
+                actions TEXT, company TEXT, read INTEGER DEFAULT 0, dismissed INTEGER DEFAULT 0)""",
+        )
+        db.execSQL("CREATE INDEX alerts_at ON alerts(at)")
+        db.execSQL(
+            """CREATE TABLE rules(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, value TEXT, name TEXT, when_ TEXT,
+                for_app TEXT, allow INTEGER)""",
+        )
+        db.execSQL("CREATE TABLE contacts(pkg TEXT, domain TEXT, first_at INTEGER, owner TEXT, cc TEXT, tracker INTEGER, PRIMARY KEY(pkg, domain))")
+        db.execSQL("CREATE INDEX contacts_at ON contacts(first_at)")
+        db.execSQL("CREATE TABLE grants(pkg TEXT, perm TEXT, at INTEGER)")
+        db.execSQL("CREATE TABLE budgets(pkg TEXT PRIMARY KEY, limit_bytes INTEGER)")
+        db.execSQL("CREATE TABLE quarantine(pkg TEXT PRIMARY KEY, since INTEGER)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // First version; future migrations go here.
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Flows
+
+    /** Inserts new flows (id == 0) and updates the others; returns the row ids in the same order. */
+    fun saveFlows(flows: List<Flow>, reasons: List<String?>): LongArray {
+        val ids = LongArray(flows.size)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for ((i, f) in flows.withIndex()) {
+                val cv = ContentValues(24).apply {
+                    put("uid", f.uid); put("pkg", f.packageName); put("start", f.startMs); put("end_", f.endMs)
+                    put("host", f.host); put("ip", f.ip); put("port", f.port); put("proto", f.protocol)
+                    put("cc", f.countryCode); put("asn", f.asn); put("owner", f.owner); put("company", f.companyId)
+                    put("category", f.category); put("tracker", f.isTracker.int); put("up", f.bytesUp); put("down", f.bytesDown)
+                    put("screen", f.screenOn.int); put("net", f.net.ordinal); put("blocked", f.blocked.int)
+                    put("random", f.randomName.int); put("stalker", f.stalkerware.int); put("reason", reasons[i])
+                }
+                ids[i] = if (f.id == 0L) db.insert("flows", null, cv) else {
+                    db.update("flows", cv, "id=?", arrayOf(f.id.toString())); f.id
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return ids
+    }
+
+    fun flows(fromMs: Long, toMs: Long = Long.MAX_VALUE, pkg: String? = null, limit: Int = 100_000): List<Flow> {
+        val where = StringBuilder("start >= ? AND start < ?")
+        val args = arrayListOf(fromMs.toString(), toMs.toString())
+        if (pkg != null) { where.append(" AND pkg = ?"); args += pkg }
+        return readableDatabase.query("flows", null, where.toString(), args.toTypedArray(), null, null, "start DESC", limit.toString())
+            .use { c -> c.list { it.flow() } }
+    }
+
+    fun recentFlows(limit: Int): List<Flow> =
+        readableDatabase.query("flows", null, null, null, null, null, "start DESC", limit.toString()).use { c -> c.list { it.flow() } }
+
+    /** Upload per app per local day, for the "normal pattern" check. Keys: pkg -> (dayIndex -> bytes). */
+    fun dailyUpload(fromMs: Long, dayStartOffsetMs: Long): Map<String, Map<Long, Long>> {
+        val out = HashMap<String, HashMap<Long, Long>>()
+        readableDatabase.rawQuery(
+            "SELECT pkg, (start + ?) / 86400000 AS d, SUM(up) FROM flows WHERE start >= ? AND pkg IS NOT NULL GROUP BY pkg, d",
+            arrayOf(dayStartOffsetMs.toString(), fromMs.toString()),
+        ).use { c -> while (c.moveToNext()) out.getOrPut(c.getString(0)) { HashMap() }[c.getLong(1)] = c.getLong(2) }
+        return out
+    }
+
+    data class AppTotals(val pkg: String, val up: Long, val down: Long, val connections: Int, val trackers: Int, val companies: Int, val lastMs: Long, val blocked: Int)
+
+    fun appTotals(fromMs: Long): List<AppTotals> = readableDatabase.rawQuery(
+        """SELECT pkg, SUM(up), SUM(down), COUNT(*), SUM(tracker), COUNT(DISTINCT owner), MAX(start), SUM(blocked)
+           FROM flows WHERE start >= ? AND pkg IS NOT NULL GROUP BY pkg""",
+        arrayOf(fromMs.toString()),
+    ).use { c -> c.list { AppTotals(it.getString(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getLong(6), it.getInt(7)) } }
+
+    /** Bytes per 15-minute slot for one app, for its sparkline. */
+    fun appSparkline(pkg: String, fromMs: Long, slots: Int, slotMs: Long): LongArray {
+        val out = LongArray(slots)
+        readableDatabase.rawQuery(
+            "SELECT (start - ?) / ? AS s, SUM(up + down) FROM flows WHERE pkg = ? AND start >= ? GROUP BY s",
+            arrayOf(fromMs.toString(), slotMs.toString(), pkg, fromMs.toString()),
+        ).use { c -> while (c.moveToNext()) { val s = c.getInt(0); if (s in 0 until slots) out[s] = c.getLong(1) } }
+        return out
+    }
+
+    /** Keep [days] days of connection history (the free tier keeps 7). */
+    fun prune(olderThanMs: Long) {
+        writableDatabase.delete("flows", "start < ?", arrayOf(olderThanMs.toString()))
+        writableDatabase.delete("alerts", "at < ? AND dismissed = 1", arrayOf(olderThanMs.toString()))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Apps, versions, permission grants
+
+    fun saveApp(a: AppInfo) {
+        val cv = ContentValues().apply {
+            put("pkg", a.packageName); put("uid", a.uid); put("label", a.label); put("version_code", a.versionCode)
+            put("version_name", a.versionName); put("first_install", a.firstInstallMs); put("last_update", a.lastUpdateMs)
+            put("system", a.isSystem.int); put("perms", a.permissions.sorted().joinToString(",")); put("hidden", a.hiddenFromLauncher.int)
+            put("installer", a.installer); put("cert", a.certSha1); put("removed", 0)
+        }
+        writableDatabase.insertWithOnConflict("apps", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun storedApps(): Map<String, AppInfo> = readableDatabase.query("apps", null, "removed = 0", null, null, null, null).use { c ->
+        c.list {
+            AppInfo(
+                it.int("uid"), it.str("pkg")!!, it.str("label") ?: "", it.long("version_code"), it.str("version_name") ?: "",
+                it.long("first_install"), it.long("last_update"), it.int("system") == 1,
+                it.str("perms")?.split(',')?.filter { p -> p.isNotEmpty() }?.toSet() ?: emptySet(),
+                it.int("hidden") == 1, it.str("installer"), it.str("cert"),
+            )
+        }.associateBy { it.packageName }
+    }
+
+    fun markRemoved(pkg: String) {
+        writableDatabase.update("apps", ContentValues().apply { put("removed", 1) }, "pkg = ?", arrayOf(pkg))
+    }
+
+    fun addVersion(v: AppVersion) {
+        val cv = ContentValues().apply { put("pkg", v.packageName); put("version_code", v.versionCode); put("version_name", v.versionName); put("since", v.sinceMs) }
+        writableDatabase.insertWithOnConflict("versions", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
+    fun versions(pkg: String? = null, sinceMs: Long = 0): List<AppVersion> {
+        val (where, args) = if (pkg == null) "since >= ?" to arrayOf(sinceMs.toString()) else "pkg = ?" to arrayOf(pkg)
+        return readableDatabase.query("versions", null, where, args, null, null, "since").use { c ->
+            c.list { AppVersion(it.str("pkg")!!, it.long("version_code"), it.str("version_name") ?: "", it.long("since")) }
+        }
+    }
+
+    fun addGrant(g: PermissionGrant) {
+        writableDatabase.insert("grants", null, ContentValues().apply { put("pkg", g.packageName); put("perm", g.permission); put("at", g.atMs) })
+    }
+
+    fun grants(sinceMs: Long): List<PermissionGrant> =
+        readableDatabase.query("grants", null, "at >= ?", arrayOf(sinceMs.toString()), null, null, "at").use { c ->
+            c.list { PermissionGrant(it.str("pkg")!!, it.str("perm")!!, it.long("at")) }
+        }
+
+    // ---------------------------------------------------------------------------------------------
+    // First contacts
+
+    /** Records an (app, domain) pair; returns true if it was never seen before. */
+    fun addContact(pkg: String, domain: String, atMs: Long, owner: String, cc: String?, tracker: Boolean): Boolean {
+        val cv = ContentValues().apply {
+            put("pkg", pkg); put("domain", domain); put("first_at", atMs); put("owner", owner); put("cc", cc); put("tracker", tracker.int)
+        }
+        return writableDatabase.insertWithOnConflict("contacts", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    data class Contact(val pkg: String, val domain: String, val atMs: Long, val owner: String, val cc: String?, val tracker: Boolean)
+
+    fun contacts(sinceMs: Long, limit: Int = 500): List<Contact> =
+        readableDatabase.query("contacts", null, "first_at >= ?", arrayOf(sinceMs.toString()), null, null, "first_at DESC", limit.toString())
+            .use { c -> c.list { Contact(it.str("pkg")!!, it.str("domain")!!, it.long("first_at"), it.str("owner") ?: "", it.str("cc"), it.int("tracker") == 1) } }
+
+    fun hasContacts(pkg: String): Boolean =
+        readableDatabase.rawQuery("SELECT 1 FROM contacts WHERE pkg = ? LIMIT 1", arrayOf(pkg)).use { it.moveToFirst() }
+
+    // ---------------------------------------------------------------------------------------------
+    // Alerts
+
+    /** Saves an alert unless one with the same key exists; returns true when it is new. */
+    fun addAlert(a: Alert): Boolean {
+        val cv = ContentValues().apply {
+            put("key", a.key); put("kind", a.kind.name); put("severity", a.severity.ordinal); put("at", a.atMs)
+            put("pkg", a.packageName); put("title", a.title); put("body", a.body)
+            put("actions", a.actions.joinToString(",") { it.name }); put("company", a.companyId)
+        }
+        return writableDatabase.insertWithOnConflict("alerts", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+    }
+
+    fun alerts(limit: Int = 200, includeDismissed: Boolean = false): List<Alert> =
+        readableDatabase.query("alerts", null, if (includeDismissed) null else "dismissed = 0", null, null, null, "at DESC", limit.toString())
+            .use { c ->
+                c.list {
+                    Alert(
+                        it.str("key")!!, runCatching { AlertKind.valueOf(it.str("kind")!!) }.getOrDefault(AlertKind.FIRST_CONTACT),
+                        Severity.entries[it.int("severity").coerceIn(0, Severity.entries.size - 1)], it.long("at"), it.str("pkg"),
+                        it.str("title") ?: "", it.str("body") ?: "",
+                        it.str("actions")?.split(',')?.mapNotNull { n -> runCatching { AlertAction.valueOf(n) }.getOrNull() } ?: emptyList(),
+                        it.str("company"),
+                    )
+                }
+            }
+
+    fun dismissAlert(key: String) {
+        writableDatabase.update("alerts", ContentValues().apply { put("dismissed", 1) }, "key = ?", arrayOf(key))
+    }
+
+    fun markAlertsRead() {
+        writableDatabase.update("alerts", ContentValues().apply { put("read", 1) }, "read = 0", null)
+    }
+
+    fun unreadAlerts(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM alerts WHERE read = 0 AND dismissed = 0", null)
+        .use { if (it.moveToFirst()) it.getInt(0) else 0 }
+
+    // ---------------------------------------------------------------------------------------------
+    // Rules, budgets, quarantine
+
+    fun rules(): List<Rule> = readableDatabase.query("rules", null, null, null, null, null, "id").use { c ->
+        c.list {
+            val v = it.str("value") ?: ""
+            val target = when (it.str("kind")) {
+                "app" -> Target.App(v)
+                "company" -> Target.Company(v, it.str("name") ?: v)
+                "category" -> Target.Category(v)
+                "domain" -> Target.Domain(v)
+                else -> Target.AllTrackers
+            }
+            Rule(it.long("id"), target, runCatching { When.valueOf(it.str("when_")!!) }.getOrDefault(When.ALWAYS), it.str("for_app"), it.int("allow") == 1)
+        }
+    }
+
+    fun addRule(target: Target, whenever: When, forApp: String? = null, allow: Boolean = false): Long {
+        val (kind, value, name) = when (target) {
+            is Target.App -> Triple("app", target.packageName, target.packageName)
+            is Target.Company -> Triple("company", target.companyId, target.name)
+            is Target.Category -> Triple("category", target.category, target.category)
+            is Target.Domain -> Triple("domain", target.domain, target.domain)
+            Target.AllTrackers -> Triple("all_trackers", "", "All trackers")
+        }
+        // Replace an existing identical rule instead of stacking duplicates.
+        writableDatabase.delete(
+            "rules", "kind = ? AND value = ? AND IFNULL(for_app, '') = ? AND when_ = ?",
+            arrayOf(kind, value, forApp ?: "", whenever.name),
+        )
+        return writableDatabase.insert("rules", null, ContentValues().apply {
+            put("kind", kind); put("value", value); put("name", name); put("when_", whenever.name)
+            put("for_app", forApp); put("allow", allow.int)
+        })
+    }
+
+    fun deleteRule(id: Long) { writableDatabase.delete("rules", "id = ?", arrayOf(id.toString())) }
+
+    fun budgets(): Map<String, Long> = readableDatabase.query("budgets", null, null, null, null, null, null)
+        .use { c -> c.list { it.str("pkg")!! to it.long("limit_bytes") }.toMap() }
+
+    fun setBudget(pkg: String, limitBytes: Long?) {
+        if (limitBytes == null || limitBytes <= 0) writableDatabase.delete("budgets", "pkg = ?", arrayOf(pkg))
+        else writableDatabase.insertWithOnConflict("budgets", null, ContentValues().apply { put("pkg", pkg); put("limit_bytes", limitBytes) }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun quarantined(): Set<String> = readableDatabase.query("quarantine", null, null, null, null, null, null)
+        .use { c -> c.list { it.str("pkg")!! }.toSet() }
+
+    fun setQuarantine(pkg: String, on: Boolean, atMs: Long) {
+        if (on) writableDatabase.insertWithOnConflict("quarantine", null, ContentValues().apply { put("pkg", pkg); put("since", atMs) }, SQLiteDatabase.CONFLICT_IGNORE)
+        else writableDatabase.delete("quarantine", "pkg = ?", arrayOf(pkg))
+    }
+
+    /** Deletes all connection history and alerts. Rules and settings stay. */
+    fun clearHistory() {
+        val db = writableDatabase
+        db.delete("flows", null, null); db.delete("alerts", null, null); db.delete("contacts", null, null); db.delete("grants", null, null)
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    private fun Cursor.flow() = Flow(
+        long("id"), int("uid"), str("pkg"), long("start"), long("end_"), str("host"), str("ip") ?: "", int("port"), int("proto"),
+        str("cc"), int("asn"), str("owner") ?: "", str("company"), str("category"), int("tracker") == 1, long("up"), long("down"),
+        int("screen") == 1, NetType.entries[int("net").coerceIn(0, NetType.entries.size - 1)], int("blocked") == 1,
+        int("random") == 1, int("stalker") == 1,
+    )
+
+    companion object {
+        const val VERSION = 1
+    }
+}
+
+private val Boolean.int get() = if (this) 1 else 0
+private fun Cursor.str(col: String): String? = getColumnIndex(col).let { if (it < 0 || isNull(it)) null else getString(it) }
+private fun Cursor.long(col: String): Long = getColumnIndex(col).let { if (it < 0 || isNull(it)) 0L else getLong(it) }
+private fun Cursor.int(col: String): Int = getColumnIndex(col).let { if (it < 0 || isNull(it)) 0 else getInt(it) }
+private inline fun <T> Cursor.list(map: (Cursor) -> T): List<T> {
+    val out = ArrayList<T>(count.coerceAtLeast(0))
+    while (moveToNext()) out += map(this)
+    return out
+}
