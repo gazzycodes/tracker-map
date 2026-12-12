@@ -38,7 +38,23 @@ with made-up data.
 
 The difference lives in `app/src/foss` and `app/src/play` (`StoreConfig`).
 
-## Build and run on your phone (Moto Edge 50 Fusion, Android 14)
+## Install without a computer (cloud build)
+
+Every push to `main` builds the debug APK on GitHub Actions and attaches it to a release
+(`.github/workflows/build-apk.yml`). To rebuild by hand: Actions tab > Build APK > Run workflow.
+
+On the phone:
+1. Open the repo's **Releases** page in Chrome, signed in to GitHub (the repo is private), or in the GitHub app.
+2. Open the newest build and tap the `.apk` file to download it.
+3. Open the download. Android asks to allow installs from Chrome once: tap **Settings**, turn on
+   **Allow from this source**, go back, tap **Install**.
+4. If Play Protect warns about an unknown app, tap **More details > Install anyway**. It does this for any app not from the Play Store.
+
+Later builds install over the old one as updates, because the build keeps the same signing key in the
+Actions cache. If no build runs for 7 days, GitHub drops that cache; the next build then has a new key,
+and the old app has to be uninstalled once first.
+
+## Build and run on your phone (with Android Studio) (Moto Edge 50 Fusion, Android 14)
 
 1. Install [Android Studio](https://developer.android.com/studio) (Ladybug or newer).
 2. **File > Open** this folder. Let Gradle sync. It downloads Gradle 8.11.1, the Android plugin and the libraries.
