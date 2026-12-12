@@ -14,4 +14,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "TrackerMap"
-include(":core", ":app")
+include(":core", ":app", ":testtraffic")

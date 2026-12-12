@@ -137,6 +137,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         _pulse.value = PulseState(
             vpnOn = s.status == VpnStatus.ON,
             starting = s.status == VpnStatus.STARTING,
+            vpnProblem = s.error.takeIf { s.status == VpnStatus.ERROR },
             connections = t.connections, trackers = t.trackers, blocked = t.blocked,
             companies = t.companies.size, countries = t.countries.size, apps = t.apps.size,
             upRate = s.upRate, downRate = s.downRate, todayBytes = t.bytes, mobileBytes = t.mobileBytes,
@@ -377,7 +378,9 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     override fun exportCsv() = io {
         val flows = db.flows(System.currentTimeMillis() - graph.entitlements.historyDays * DAY)
-        withContext(Dispatchers.Main) { Share.exportCsv(app, flows) { graph.catalog.label(it) } }
+        // Writing 100,000 rows takes seconds: do it here, and only open the share sheet on the main thread.
+        val f = Share.writeCsv(app, flows) { graph.catalog.label(it) }
+        withContext(Dispatchers.Main) { Share.shareCsv(app, f, flows.size) }
     }.let { }
 
     override fun sharePcap() {

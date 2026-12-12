@@ -80,7 +80,8 @@ object Share {
         send(context, f, "image/png", r.asText())
     }
 
-    fun exportCsv(context: Context, flows: List<Flow>, appLabel: (String?) -> String) {
+    /** Writes the CSV (can be large: run it off the main thread). */
+    fun writeCsv(context: Context, flows: List<Flow>, appLabel: (String?) -> String): File {
         val f = File(PcapCapture.dir(context), "trackermap-connections.csv")
         f.bufferedWriter().use { w ->
             w.write("time_ms,app,package,destination,ip,port,owner,country,tracker,category,bytes_up,bytes_down,screen_on,network,blocked\n")
@@ -90,8 +91,11 @@ object Share {
                     "${x.isTracker},${x.category ?: ""},${x.bytesUp},${x.bytesDown},${x.screenOn},${x.net},${x.blocked}\n")
             }
         }
-        send(context, f, "text/csv", "Tracker Map connections (${Format.plural(flows.size, "row")})")
+        return f
     }
+
+    /** Opens the share sheet for a CSV made by [writeCsv]. */
+    fun shareCsv(context: Context, f: File, rows: Int) = send(context, f, "text/csv", "Tracker Map connections (${Format.plural(rows, "row")})")
 
     fun sharePcaps(context: Context): Boolean {
         val f = PcapCapture.dir(context).listFiles { x -> x.name.endsWith(".pcap") }?.maxByOrNull { it.lastModified() } ?: return false

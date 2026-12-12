@@ -38,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ailegr.trackermap.core.insight.Format
@@ -104,7 +106,10 @@ private fun PowerSwitch(on: Boolean, starting: Boolean, onClick: () -> Unit) {
     val color by animateColorAsState(if (on) Palette.Cyan else if (starting) Palette.Amber else Palette.Grey, label = "c")
     Box(
         Modifier.size(52.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = if (on) 0.15f * glow.value + 0.05f else 0.08f))
-            .border(1.5.dp, color.copy(alpha = if (on) glow.value else 0.6f), RoundedCornerShape(50)).clickable(onClick = onClick),
+            .border(1.5.dp, color.copy(alpha = if (on) glow.value else 0.6f), RoundedCornerShape(50))
+            .clickable(onClickLabel = if (on) "Turn monitoring off" else "Turn monitoring on", role = androidx.compose.ui.semantics.Role.Switch, onClick = onClick)
+            // Screen readers (and the automated tests) need a name for a button that is only a drawing.
+            .named(if (on) "Monitoring on" else "Monitoring off"),
         contentAlignment = Alignment.Center,
     ) {
         // Drawn, not a font glyph: many phone fonts have no power symbol and show an empty box.
@@ -118,12 +123,16 @@ private fun PowerSwitch(on: Boolean, starting: Boolean, onClick: () -> Unit) {
     }
 }
 
+private fun Modifier.named(label: String) =
+    this.then(Modifier.semantics { contentDescription = label })
+
 @Composable
 private fun OffOverlay(s: PulseState, actions: UiActions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (s.starting) "Starting…" else "See who your apps talk to", color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.size(12.dp))
         if (!s.starting) ActionButton("Turn on monitoring", filled = true) { actions.toggleVpn(true) }
+        s.vpnProblem?.let { Text(it, color = Palette.Amber, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp)) }
     }
 }
 

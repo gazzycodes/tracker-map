@@ -50,6 +50,8 @@ data class AlertUi(
 
 data class PulseState(
     val vpnOn: Boolean = false,
+    /** Why monitoring isn't running, when it failed to start or was stopped by Android. */
+    val vpnProblem: String? = null,
     val starting: Boolean = false,
     val connections: Int = 0,
     val trackers: Int = 0,

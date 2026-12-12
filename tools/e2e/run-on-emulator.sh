@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Runs on a booted emulator (called by .github/workflows/e2e.yml). Installs the app and the helper app,
+# then: the user-journey tests, the big-history test, a kill of the app's process, a reboot and a monkey run.
+# Writes everything to e2e-out/api$API and exits non-zero if any part failed.
+set -u
+API="${API:-unknown}"
+OUT="e2e-out/api$API"; mkdir -p "$OUT"
+APP=com.ailegr.trackermap.debug
+TT=com.ailegr.trackermap.testtraffic
+RUNNER="$APP.test/androidx.test.runner.AndroidJUnitRunner"
+FAILED=()
+note() { echo "== $*" | tee -a "$OUT/summary.txt"; }
+fail() { note "FAIL: $*"; FAILED+=("$*"); }
+
+startlog() { adb logcat -v threadtime >> "$OUT/logcat.txt" 2>&1 & LOGPID=$!; }
+stoplog() { kill "${LOGPID:-0}" 2>/dev/null || true; }
+
+vpn_up() { adb shell ip -o link 2>/dev/null | grep -q 'tun'; }
+wait_vpn() { # $1 seconds
+  for _ in $(seq 1 "$1"); do vpn_up && return 0; sleep 1; done; return 1
+}
+boot_wait() {
+  adb wait-for-device
+  for _ in $(seq 1 180); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
+  adb shell input keyevent 82 >/dev/null 2>&1; adb shell wm dismiss-keyguard >/dev/null 2>&1
+}
+instrument() { # $1 class, $2 name
+  adb shell am instrument -w -r -e class "$1" "$RUNNER" > "$OUT/$2.txt" 2>&1
+  grep -E "^INSTRUMENTATION_STATUS: (test|stack)=|INSTRUMENTATION_STATUS_CODE: -2|^OK \(|^FAILURES|Tests run" "$OUT/$2.txt" | head -200 > "$OUT/$2-short.txt"
+  if grep -q "^OK (" "$OUT/$2.txt"; then note "$2 passed: $(grep '^OK (' "$OUT/$2.txt")"
+  else fail "$2: $(grep -E 'Tests run|INSTRUMENTATION_RESULT|shortMsg' "$OUT/$2.txt" | head -3 | tr '\n' ' ')"; fi
+}
+
+adb logcat -c; startlog
+adb shell settings put global window_animation_scale 0
+adb shell settings put global transition_animation_scale 0
+adb shell settings put global animator_duration_scale 0
+adb shell settings put system screen_off_timeout 1800000
+adb shell svc power stayon true
+adb shell svc data enable
+
+adb install -r -t testtraffic/build/outputs/apk/debug/testtraffic-debug.apk
+adb install -r -t app/build/outputs/apk/foss/debug/app-foss-debug.apk
+adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-androidTest.apk
+adb push testtraffic/build/outputs/apk/debug/testtraffic-debug.apk /data/local/tmp/tt.apk
+adb shell pm clear "$APP"
+note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $API)"
+
+# 1. A person using every feature.
+instrument com.ailegr.trackermap.e2e.E2eTest e2e
+
+# 2. After the test run the system kills the app's process. Monitoring must come back by itself.
+if wait_vpn 90; then note "monitoring came back after the test process ended"; else fail "monitoring did not come back after the app process ended"; fi
+
+# 3. The phone kills the app for memory (kill -9).
+PID=$(adb shell pidof "$APP" | tr -d '\r')
+if [ -n "$PID" ]; then
+  adb shell run-as "$APP" kill -9 "$PID" || adb shell kill -9 "$PID"
+  sleep 3
+  if wait_vpn 120; then note "monitoring came back after kill -9"; else fail "monitoring did not come back after the app was killed"; fi
+else
+  fail "app process not running before the kill test"
+fi
+
+# 4. Reboot: monitoring must start again on its own.
+stoplog
+adb reboot; boot_wait; startlog
+if wait_vpn 150; then note "monitoring came back after a reboot"; else fail "monitoring did not come back after a reboot"; fi
+adb shell svc power stayon true
+
+# 5. A week of heavy use (300k connections): screens and analysis still fast.
+instrument com.ailegr.trackermap.e2e.PerfTest perf
+
+# 6. 4,000 random taps, swipes and keys.
+adb shell monkey -p "$APP" --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 42 -v 4000 > "$OUT/monkey.txt" 2>&1
+if grep -qE "// CRASH|// NOT RESPONDING|Monkey aborted" "$OUT/monkey.txt"; then fail "monkey: $(grep -E '// CRASH|// NOT RESPONDING|// Long Msg' "$OUT/monkey.txt" | head -3 | tr '\n' ' ')"
+else note "monkey: 4000 random events, no crash or freeze"; fi
+
+sleep 2; stoplog
+# Any crash or freeze of the app at any point counts, even if a test did not notice.
+if grep -E "FATAL EXCEPTION|ANR in $APP" -A3 "$OUT/logcat.txt" | grep -q "$APP"; then
+  grep -E "FATAL EXCEPTION|ANR in" -A12 "$OUT/logcat.txt" > "$OUT/crashes.txt"
+  fail "app crash or freeze in logcat (see crashes.txt)"
+else note "no crash or freeze of the app in logcat"; fi
+
+adb pull "/sdcard/Android/data/$APP/files/e2e" "$OUT/screens" >/dev/null 2>&1 || true
+grep -E "PERF |PSS grew" "$OUT/logcat.txt" | sed 's/.*TrackerMapE2E: //' >> "$OUT/summary.txt" || true
+
+echo; cat "$OUT/summary.txt"
+[ ${#FAILED[@]} -eq 0 ]

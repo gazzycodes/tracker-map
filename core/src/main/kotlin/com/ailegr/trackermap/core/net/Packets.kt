@@ -100,6 +100,7 @@ class IpPacket private constructor(
                         next = buf.u8(off)
                         off += extLen
                     }
+                    if (off > total) return null // an extension header claimed more bytes than the packet has
                     if (next == 44) return null // fragment
                     pkt = IpPacket(
                         buf, total, 6, next,

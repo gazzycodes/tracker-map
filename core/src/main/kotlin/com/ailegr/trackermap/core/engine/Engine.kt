@@ -52,6 +52,9 @@ class Engine(
     private val log = Logger.getLogger("TrackerMapEngine")
     private val selector: Selector = Selector.open()
     private val inbox = ConcurrentLinkedQueue<ByteArray>()
+    private val inboxSize = java.util.concurrent.atomic.AtomicInteger(0)
+    /** Packets dropped because the engine fell behind (apps' TCP stacks resend them). */
+    @Volatile var dropped = 0L; private set
     private val wakePending = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
     private val nextFlowId = AtomicLong(1)
@@ -82,6 +85,10 @@ class Engine(
 
     /** Hands a packet read from the tunnel to the engine. Copies [len] bytes, so [buf] may be reused. Thread-safe. */
     fun submit(buf: ByteArray, len: Int) {
+        // Never let a flood (or a stalled engine) eat the phone's memory: past the cap, drop like a
+        // full router queue would. TCP resends; UDP apps expect loss.
+        if (inboxSize.get() >= MAX_QUEUED_PACKETS) { dropped++; return }
+        inboxSize.incrementAndGet()
         inbox.add(buf.copyOf(len))
         if (wakePending.compareAndSet(false, true)) selector.wakeup()
     }
@@ -105,6 +112,7 @@ class Engine(
                 wakePending.set(false)
                 while (true) {
                     val pkt = inbox.poll() ?: break
+                    inboxSize.decrementAndGet()
                     try {
                         handleFromApp(pkt)
                     } catch (e: Exception) {
@@ -115,20 +123,21 @@ class Engine(
                 while (keys.hasNext()) {
                     val k = keys.next()
                     keys.remove()
+                    // One misbehaving connection (or observer) must never take the whole relay down.
                     when (val s = k.attachment()) {
-                        is TcpSession -> s.onReady(k)
-                        is UdpSession -> s.onReadable()
+                        is TcpSession -> guard("tcp io") { if (k.isValid) s.onReady(k) else s.close(resetApp = true) }
+                        is UdpSession -> guard("udp io") { if (k.isValid) s.onReadable() else s.close() }
                     }
                 }
                 val now = clock()
-                tcp.values.toList().forEach { it.onTimer(now) }
+                tcp.values.toList().forEach { s -> guard("tcp timer") { s.onTimer(now) } }
                 if (now - lastStats >= config.statsIntervalMs) {
                     lastStats = now
-                    reportStats()
+                    guard("stats") { reportStats() }
                 }
                 if (now - lastSweep >= 5_000) {
                     lastSweep = now
-                    sweep(now)
+                    guard("sweep") { sweep(now) }
                 }
                 activeTcp = tcp.size
                 activeUdp = udp.size
@@ -138,6 +147,10 @@ class Engine(
             udp.values.toList().forEach { it.close() }
             try { selector.close() } catch (_: IOException) {}
         }
+    }
+
+    private inline fun guard(what: String, block: () -> Unit) {
+        try { block() } catch (e: Exception) { log.log(Level.WARNING, "$what failed", e) }
     }
 
     private fun emit(pkt: ByteArray) {
@@ -672,5 +685,7 @@ class Engine(
 
     companion object {
         val FALLBACK_DNS = listOf(IpAddr.parse("1.1.1.1")!!, IpAddr.parse("8.8.8.8")!!)
+        /** About 30 MB of 1500-byte packets: far beyond what a phone sends while the engine keeps up. */
+        const val MAX_QUEUED_PACKETS = 20_000
     }
 }

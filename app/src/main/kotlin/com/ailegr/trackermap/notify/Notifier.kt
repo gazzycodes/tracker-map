@@ -39,6 +39,22 @@ class Notifier(private val context: Context) {
         nm.notify(STATUS_ID, statusNotification(service, text, sub))
     }
 
+    /** Says that monitoring stopped without the person turning it off (e.g. another VPN took over). */
+    fun postStopped(title: String, body: String) {
+        val open = PendingIntent.getActivity(context, 7, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(STOPPED_ID, Notification.Builder(context, CH_ALERTS)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(0xFFFFB02E.toInt())
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build())
+    }
+
+    fun clearStopped() = nm.cancel(STOPPED_ID)
+
     /** Posts an alert. Each alert has its own id so several can show at once. */
     fun post(a: Alert, appLabel: String?) {
         val danger = a.severity == Severity.DANGER
@@ -75,6 +91,7 @@ class Notifier(private val context: Context) {
         const val CH_ALERTS = "alerts"
         const val CH_DANGER = "danger"
         const val STATUS_ID = 1
+        const val STOPPED_ID = 2
 
         fun statusNotification(context: Context, text: String, sub: String?): Notification {
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

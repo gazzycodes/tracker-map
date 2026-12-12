@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         askForNotifications()
         handle(intent)
+        resumeMonitoring()
         setContent {
             val model: MainViewModel = viewModel { MainViewModel(application) }
             vm = model
@@ -97,6 +98,18 @@ class MainActivity : ComponentActivity() {
             // A Play Store link shared to us: show what we know about that app.
             val text = i.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
             Regex("id=([A-Za-z0-9_.]+)").find(text)?.groupValues?.get(1)?.let { pendingApp = it }
+        }
+    }
+
+    /**
+     * Monitoring was on but isn't running (the app was force-stopped, crashed, or Android killed it and
+     * didn't restart it): opening the app turns it back on, as the person expects.
+     */
+    private fun resumeMonitoring() {
+        val g = TrackerMapApp.graph
+        val st = g.live.snapshot.value.status
+        if (g.settings.now.vpnWanted && (st == com.ailegr.trackermap.vpn.VpnStatus.OFF || st == com.ailegr.trackermap.vpn.VpnStatus.ERROR)) {
+            runCatching { com.ailegr.trackermap.vpn.TrackerVpnService.start(this) }
         }
     }
 

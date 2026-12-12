@@ -1,0 +1,408 @@
+package com.ailegr.trackermap.e2e
+
+import android.app.NotificationManager
+import android.os.Debug
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.Until
+import com.ailegr.trackermap.core.model.Flow
+import com.ailegr.trackermap.core.model.NetType
+import com.ailegr.trackermap.core.rules.Target
+import com.ailegr.trackermap.core.rules.When
+import com.ailegr.trackermap.e2e.H.TT
+import com.ailegr.trackermap.e2e.H.find
+import com.ailegr.trackermap.e2e.H.graph
+import com.ailegr.trackermap.e2e.H.sh
+import com.ailegr.trackermap.e2e.H.tab
+import com.ailegr.trackermap.e2e.H.tap
+import com.ailegr.trackermap.e2e.H.traffic
+import com.ailegr.trackermap.e2e.H.waitForFlows
+import com.ailegr.trackermap.e2e.H.waitUntil
+import com.ailegr.trackermap.notify.Notifier
+import com.ailegr.trackermap.vpn.VpnStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.FixMethodOrder
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.regex.Pattern
+
+/**
+ * One person's journey through the app, in order, on a real (emulated) phone with real internet:
+ * set up, watch a separate app's traffic, block it every way the app offers, change networks, Private DNS,
+ * installs, the scan, the receipt, export, the tile, the notification, a rival VPN, low storage, airplane mode
+ * and a long busy run. The helper app (testtraffic) plays "some app on your phone".
+ *
+ * The workflow clears the app's data first, so test 01 starts from a fresh install.
+ */
+@RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class E2eTest {
+    @get:Rule val capture = FailureCapture()
+
+    private val google = "https://www.google.com/generate_204"
+    private val facebook = "https://graph.facebook.com/"
+    private val plainHttp = "http://example.com/"
+    private val cloudflare = "https://www.cloudflare.com/cdn-cgi/trace"
+    private val download = "https://speed.cloudflare.com/__down?bytes=600000"
+    private val basic = listOf(google, plainHttp)
+
+    private fun openDetail() {
+        H.launch(app = TT)
+        find("Who it talks to", 10_000, scroll = false)
+    }
+
+    private fun rulesFor(w: When) = graph.db.rules().any { !it.allow && (it.target as? Target.App)?.packageName == TT && it.whenever == w }
+
+    private fun expectBlocked(why: String, background: Boolean = false) {
+        val since = System.currentTimeMillis()
+        val r = traffic(basic, background = background)
+        assertTrue("$why: the helper app still got through: ${r.ok}", r.ok.isEmpty())
+        // Nothing the app recorded as allowed may have received data.
+        Thread.sleep(3_000)
+        val fs = H.ttFlows(since)
+        assertTrue("$why: a connection was let through: ${fs.filter { !it.blocked && it.bytesDown > 0 }.map { it.label }}",
+            fs.none { !it.blocked && it.bytesDown > 0 })
+    }
+
+    private fun expectAllowed(why: String, background: Boolean = false) {
+        // Networks on CI runners hiccup: allow one retry before calling it a failure.
+        var r = traffic(basic, background = background)
+        if (!r.allOk(basic)) { Thread.sleep(3_000); r = traffic(basic, background = background) }
+        assertTrue("$why: requests failed: ${r.failed}", r.allOk(basic))
+    }
+
+    private fun wifiAvailable(): Boolean = H.ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_WIFI)
+
+    private fun setWifi(on: Boolean) {
+        sh("svc wifi " + if (on) "enable" else "disable")
+        if (on) waitUntil("Wi-Fi connected", 60_000) { H.net() == NetType.WIFI }
+        else waitUntil("on mobile data", 45_000) { H.net() == NetType.MOBILE }
+        Thread.sleep(2_000) // let the VPN's own view of the network settle
+    }
+
+    // ------------------------------------------------------------------------------------------------
+
+    @Test fun t01_firstRunSetupAndVpnConsent() {
+        H.onboardAndTurnOn()
+        find("Tracker Map", scroll = false)
+        assertTrue("power button should say monitoring is on", H.device.wait(Until.hasObject(By.desc("Monitoring on")), 10_000))
+        val nm = H.ctx.getSystemService(NotificationManager::class.java)
+        assertTrue("status notification missing", nm.activeNotifications.any { it.id == Notifier.STATUS_ID })
+        assertTrue("land should be drawn on the globe", graph.intelOrEmpty.land.size > 1000)
+    }
+
+    @Test fun t02_seesTheOtherAppsConnectionsWithCompanyAndCountry() {
+        H.ensureOn()
+        val since = System.currentTimeMillis()
+        val r = traffic(listOf(google, facebook, plainHttp, cloudflare), dns = listOf("app-measurement.com"))
+        assertTrue("helper app could not reach the internet through the VPN: ${r.failed}", r.ok.size >= 3)
+        val fs = waitForFlows(since, "flows for google, facebook and example.com") { fs ->
+            val hosts = fs.mapNotNull { it.host }.toSet()
+            "www.google.com" in hosts && "graph.facebook.com" in hosts && "example.com" in hosts
+        }
+        val g = fs.first { it.host == "www.google.com" }
+        assertEquals("Google", g.owner)
+        assertTrue("google got no data", g.bytesDown > 0 || fs.any { it.host == "www.google.com" && it.bytesDown > 0 })
+        assertEquals("edge networks show the phone's own country", graph.intelOrEmpty.homeCountry, g.countryCode)
+        assertTrue(fs.first { it.host == "graph.facebook.com" }.owner.startsWith("Meta"))
+        assertTrue("every flow should belong to the helper app", fs.all { it.packageName == TT })
+        // On screen: the Apps tab lists it, and its detail shows who it talked to.
+        H.launch()
+        tab("Apps")
+        find("Traffic Test")
+        openDetail()
+        find("Google")
+    }
+
+    @Test fun t03_mobileAndWifiDataAreCountedApart() {
+        H.ensureOn()
+        sh("svc data enable")
+        val hasWifi = wifiAvailable()
+        if (hasWifi) setWifi(false)
+        assumeTrue("emulator has no mobile data network", H.net() == NetType.MOBILE)
+        val m0 = graph.live.snapshot.value.today.mobileBytes
+        val r = traffic(listOf(download))
+        assertTrue("download failed on mobile data: ${r.failed}", r.ok.isNotEmpty())
+        waitUntil("mobile data counted (was $m0)", 15_000) { graph.live.snapshot.value.today.mobileBytes > m0 + 300_000 }
+        if (hasWifi) {
+            setWifi(true)
+            val t1 = graph.live.snapshot.value.today
+            val r2 = traffic(listOf(download))
+            assertTrue("download failed on Wi-Fi after switching: ${r2.failed}", r2.ok.isNotEmpty())
+            waitUntil("Wi-Fi data counted", 15_000) { graph.live.snapshot.value.today.bytes > t1.bytes + 300_000 }
+            val grew = graph.live.snapshot.value.today.mobileBytes - t1.mobileBytes
+            assertTrue("Wi-Fi traffic was counted as mobile data ($grew bytes)", grew < 100_000)
+        }
+    }
+
+    @Test fun t04_blockAlways() {
+        H.ensureOn()
+        openDetail()
+        H.toggle("Block always", "rule saved") { rulesFor(When.ALWAYS) }
+        expectBlocked("Block always")
+        openDetail()
+        H.toggle("Block always", "rule removed") { !rulesFor(When.ALWAYS) }
+        expectAllowed("after unblocking")
+    }
+
+    @Test fun t05_quarantine() {
+        H.ensureOn()
+        openDetail()
+        H.toggle("Quarantine", "quarantined") { TT in graph.db.quarantined() }
+        expectBlocked("Quarantine")
+        openDetail()
+        H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
+        expectAllowed("after quarantine")
+    }
+
+    @Test fun t06_blockOnMobileDataOnly() {
+        H.ensureOn()
+        val hasWifi = wifiAvailable()
+        openDetail()
+        H.toggle("Block on mobile data", "rule saved") { rulesFor(When.ON_MOBILE) }
+        if (hasWifi) setWifi(false)
+        if (H.net() == NetType.MOBILE) expectBlocked("Block on mobile data, on mobile")
+        if (hasWifi) {
+            setWifi(true)
+            expectAllowed("Block on mobile data, on Wi-Fi")
+        }
+        openDetail()
+        H.toggle("Block on mobile data", "rule removed") { !rulesFor(When.ON_MOBILE) }
+        expectAllowed("after removing the mobile rule")
+    }
+
+    @Test fun t07_dailyMobileDataLimit() {
+        H.ensureOn()
+        val hasWifi = wifiAvailable()
+        openDetail()
+        H.toggle("50 MB", "limit saved") { graph.db.budgets()[TT] == 50_000_000L }
+        // Pretend it already used 60 MB of mobile data today.
+        val now = System.currentTimeMillis()
+        graph.db.saveFlows(listOf(Flow(0, H.ttUid, TT, now - 60_000, now - 59_000, "used-today.test", "192.0.2.1", 443, 6, null, 0,
+            "Test", null, null, false, 1_000_000, 59_000_000, true, NetType.MOBILE, false)), listOf(null))
+        graph.notifyRulesChanged()
+        if (hasWifi) setWifi(false)
+        if (H.net() == NetType.MOBILE) expectBlocked("over its daily mobile limit")
+        if (hasWifi) { setWifi(true); expectAllowed("over the mobile limit but on Wi-Fi") }
+        openDetail()
+        H.toggle("None", "limit removed") { TT !in graph.db.budgets() }
+        expectAllowed("after removing the limit")
+    }
+
+    @Test fun t08_blockWithTheScreenOff() {
+        H.ensureOn()
+        openDetail()
+        H.toggle("Block with the screen off", "rule saved") { rulesFor(When.SCREEN_OFF) }
+        sh("input keyevent KEYCODE_SLEEP")
+        waitUntil("screen off", 10_000) { !H.device.isScreenOn }
+        Thread.sleep(1_500)
+        try {
+            expectBlocked("screen off", background = true)
+        } finally {
+            sh("input keyevent KEYCODE_WAKEUP"); sh("wm dismiss-keyguard"); Thread.sleep(1_500)
+        }
+        expectAllowed("screen back on", background = true)
+        openDetail()
+        H.toggle("Block with the screen off", "rule removed") { !rulesFor(When.SCREEN_OFF) }
+    }
+
+    @Test fun t09_privateDnsStrictStillWorksAndNamesServers() {
+        H.ensureOn()
+        sh("settings put global private_dns_specifier dns.google")
+        sh("settings put global private_dns_mode hostname")
+        try {
+            waitUntil("app notices Private DNS", 30_000) { graph.live.snapshot.value.privateDns }
+            val since = System.currentTimeMillis()
+            expectAllowed("with Private DNS on")
+            waitForFlows(since, "server names still known with Private DNS") { fs -> fs.any { it.host == "www.google.com" } }
+            // The note about it is calm and can be put away.
+            graph.settings.update { it.copy(privateDnsNoteHidden = false) }
+            H.launch(); H.scrollToTop()
+            find("Private DNS is on")
+            tap("Got it")
+            waitUntil("note hidden", 5_000) { graph.settings.now.privateDnsNoteHidden }
+        } finally {
+            sh("settings put global private_dns_mode opportunistic")
+            sh("settings delete global private_dns_specifier")
+        }
+    }
+
+    @Test fun t10_ipv6() {
+        H.ensureOn()
+        val v6 = runCatching { Socket().use { it.connect(InetSocketAddress("2001:4860:4860::8888", 443), 4_000) }; true }.getOrDefault(false)
+        assumeTrue("this emulator's network has no IPv6", v6)
+        val since = System.currentTimeMillis()
+        val r = traffic(listOf("https://ipv6.google.com/"))
+        assertTrue("IPv6 request failed through the VPN: ${r.failed}", r.ok.isNotEmpty())
+        waitForFlows(since, "an IPv6 flow") { fs -> fs.any { it.ip.contains(':') } }
+    }
+
+    @Test fun t11_installsUpdatesAndRemovalsWhileWatching() {
+        H.ensureOn()
+        assumeTrue("helper APK not pushed", sh("ls /data/local/tmp/tt.apk").contains("tt.apk"))
+        assertTrue(sh("pm install -r -t /data/local/tmp/tt.apk").contains("Success"))
+        Thread.sleep(2_000)
+        assertTrue("monitoring stopped after an app update", H.vpnOn)
+        expectAllowed("after the helper app was updated")
+
+        // "Quarantine new apps": a freshly installed app stays offline.
+        H.launch(); tab("More"); tab("More"); tap("Settings")
+        H.toggle("Quarantine new apps", "setting on") { graph.settings.now.quarantineNewApps }
+        assertTrue(sh("pm uninstall $TT").contains("Success"))
+        Thread.sleep(2_000)
+        assertTrue(sh("pm install -t /data/local/tmp/tt.apk").contains("Success"))
+        waitUntil("new app quarantined", 30_000) { TT in graph.db.quarantined() }
+        assertTrue("monitoring stopped after an install", H.vpnOn)
+        expectBlocked("new app in quarantine")
+        openDetail()
+        H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
+        graph.settings.update { it.copy(quarantineNewApps = false) }
+        expectAllowed("reinstalled app let out (new uid)")
+    }
+
+    @Test fun t12_spywareScan() {
+        H.ensureOn()
+        H.launch(); tab("More"); tab("More"); tap("Spyware scan")
+        val button = H.device.wait(Until.findObject(By.text(Pattern.compile("Scan( again)?"))), 8_000) ?: throw AssertionError("no scan button")
+        button.click()
+        assertTrue("scan didn't finish", H.device.wait(Until.hasObject(By.text("Scan again")), 60_000))
+    }
+
+    @Test fun t13_todaysReceiptAndShare() {
+        H.ensureOn()
+        H.launch(); tab("More"); tab("More"); tap("Today's receipt")
+        find("MY PHONE'S DAY", 20_000)
+        tap("Share")
+        val sheet = H.device.wait(Until.hasObject(By.pkg(Pattern.compile("android|com\\.android\\.intentresolver|com\\.google\\.android\\.intentresolver")).depth(0)), 10_000)
+        assertTrue("share sheet didn't open", sheet)
+        assertTrue("receipt image not written", File(H.ctx.cacheDir, "share/receipt.png").length() > 10_000)
+        H.device.pressBack()
+    }
+
+    @Test fun t14_exportCsv() {
+        H.ensureOn()
+        H.launch(); tab("More"); tab("More"); tap("Settings")
+        tap("Export CSV")
+        val f = File(H.ctx.cacheDir, "share/trackermap-connections.csv")
+        waitUntil("CSV written", 20_000) { f.length() > 100 }
+        assertTrue(f.readLines().first().startsWith("time_ms,app,package"))
+        assertTrue("CSV has no helper-app rows", f.readLines().any { it.contains(TT) })
+        assertTrue("share sheet didn't open", H.device.wait(Until.hasObject(By.pkg(Pattern.compile("android|com\\.android\\.intentresolver|com\\.google\\.android\\.intentresolver")).depth(0)), 10_000))
+        H.device.pressBack()
+    }
+
+    @Test fun t15_quickSettingsTile() {
+        H.ensureOn()
+        val tile = "${H.pkg}/com.ailegr.trackermap.work.QuickTile"
+        sh("cmd statusbar add-tile $tile")
+        try {
+            sh("cmd statusbar click-tile $tile")
+            waitUntil("off from the tile", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+            sh("cmd statusbar click-tile $tile")
+            waitUntil("on from the tile", 20_000) { H.vpnOn && H.systemVpnUp() }
+        } finally {
+            sh("cmd statusbar collapse")
+            sh("cmd statusbar remove-tile $tile")
+        }
+        expectAllowed("after the tile turned it back on")
+    }
+
+    @Test fun t16_turnOffFromTheNotification() {
+        H.ensureOn()
+        H.device.openNotification()
+        var off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
+        if (off == null) {
+            // Quiet notifications are collapsed: expand it like a person would.
+            H.device.wait(Until.findObject(By.textContains("Tracker Map is watching")), 6_000)?.swipe(Direction.DOWN, 0.8f)
+            off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
+        }
+        if (off == null) { H.dump("notification-shade"); throw AssertionError("No \"Turn off\" button on the status notification") }
+        off.click()
+        waitUntil("off from the notification", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+        sh("cmd statusbar collapse")
+        // And on again with the power button in the app.
+        H.launch(); H.scrollToTop()
+        (H.powerButton() ?: throw AssertionError("power button not found")).click()
+        H.answerSystemDialogs(4_000)
+        waitUntil("on from the power button", 20_000) { H.vpnOn && H.systemVpnUp() }
+    }
+
+    @Test fun t17_anotherVpnTakesOver() {
+        H.ensureOn()
+        sh("appops set $TT ACTIVATE_VPN allow")
+        sh("am start -n $TT/.RivalActivity --es cmd start")
+        try {
+            waitUntil("monitoring stops when another VPN starts", 20_000) { H.status == VpnStatus.OFF }
+            val nm = H.ctx.getSystemService(NotificationManager::class.java)
+            waitUntil("'Monitoring stopped' notification", 5_000) { nm.activeNotifications.any { it.id == Notifier.STOPPED_ID } }
+            assertTrue("the app still thinks monitoring is wanted", !graph.settings.now.vpnWanted)
+        } finally {
+            sh("am start -n $TT/.RivalActivity --es cmd stop")
+            Thread.sleep(2_000)
+        }
+        H.launch(); H.scrollToTop()
+        tap("Turn on monitoring")
+        H.answerSystemDialogs(5_000)
+        waitUntil("back on after the other VPN", 20_000) { H.vpnOn && H.systemVpnUp() }
+        val nm = H.ctx.getSystemService(NotificationManager::class.java)
+        assertTrue("old 'stopped' notification should be cleared", nm.activeNotifications.none { it.id == Notifier.STOPPED_ID })
+        expectAllowed("after taking the VPN back")
+    }
+
+    @Test fun t18_lowStorage() {
+        H.ensureOn()
+        sh("cmd devicestoragemonitor force-low -f")
+        try {
+            val since = System.currentTimeMillis()
+            expectAllowed("phone low on storage")
+            waitForFlows(since, "still recording with low storage") { it.isNotEmpty() }
+            H.launch(); tab("Apps"); tab("Alerts"); tab("Pulse")
+        } finally {
+            sh("cmd devicestoragemonitor reset -f")
+        }
+    }
+
+    @Test fun t19_airplaneModeAndBack() {
+        H.ensureOn()
+        assumeTrue("airplane mode command needs Android 11+", H.sdk >= 30)
+        sh("cmd connectivity airplane-mode enable")
+        try {
+            Thread.sleep(4_000)
+            traffic(listOf(google), timeoutMs = 60_000) // fails, and must not wedge anything
+        } finally {
+            sh("cmd connectivity airplane-mode disable")
+        }
+        waitUntil("network back", 60_000) { H.net() != NetType.NONE }
+        Thread.sleep(3_000)
+        assertTrue("monitoring didn't survive airplane mode", H.vpnOn)
+        expectAllowed("after airplane mode")
+    }
+
+    @Test fun t20_longBusyRunKeepsMemoryFlat() {
+        H.ensureOn()
+        System.gc(); Thread.sleep(1_000)
+        val pss0 = Debug.getPss()
+        val c0 = graph.live.snapshot.value.today.connections
+        repeat(6) { traffic(listOf(google, plainHttp, cloudflare, download), repeat = 5, timeoutMs = 120_000) }
+        waitUntil("connections counted", 15_000) { graph.live.snapshot.value.today.connections >= c0 + 60 }
+        System.gc(); Thread.sleep(2_000)
+        val grownKb = Debug.getPss() - pss0
+        H.log("PSS grew by ${grownKb / 1024} MB over ~120 requests")
+        assertTrue("memory grew by ${grownKb / 1024} MB during a busy run", grownKb < 40_000)
+        expectAllowed("after the busy run")
+    }
+
+    @Test fun t99_leaveMonitoringOn() {
+        // The workflow then kills the app, reboots the phone and checks monitoring comes back.
+        H.ensureOn()
+        assertTrue(graph.settings.now.vpnWanted)
+    }
+}

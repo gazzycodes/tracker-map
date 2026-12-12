@@ -1,5 +1,12 @@
 package com.ailegr.trackermap.vpn
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -66,16 +73,61 @@ class TrackerVpnService : VpnService() {
         }
     }
 
+    /** Start and stop never overlap: a tap on the tile during start-up waits for it to finish. */
+    private val lifecycleLock = Mutex()
+    private var startJob: Job? = null
+    /** Counts start requests (main thread only), so a stop that finishes late never cancels a newer start. */
+    @Volatile private var startRequests = 0
+
+    override fun onCreate() {
+        super.onCreate()
+        current = this
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            graph.settings.update { it.copy(vpnWanted = false) }
-            shutdown()
-            stopSelf()
+            stopFromApp()
             return START_NOT_STICKY
         }
+        // A null intent means Android restarted us after the process died; the always-on VPN
+        // setting starts us with the plain VpnService action. Both mean "run".
         startForegroundCompat(Notifier.statusNotification(this, "Starting…", null))
-        if (engine == null) scope.launch { start() }
+        startRequests++
+        if (engine == null && startJob?.isActive != true) {
+            startJob = scope.launch {
+                lifecycleLock.withLock {
+                    if (engine != null) return@withLock
+                    try {
+                        start()
+                    } catch (e: CancellationException) {
+                        shutdown() // a stop arrived mid-start: release whatever was set up
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.e("TrackerMap", "VPN start failed", e)
+                        shutdown()
+                        graph.live.setStatus(VpnStatus.ERROR, "Monitoring couldn't start: ${e.javaClass.simpleName}. Try again.")
+                        stopSelf()
+                    }
+                }
+            }
+        }
         return START_STICKY
+    }
+
+    /** Turned off from the app, the tile or the notification. */
+    internal fun stopFromApp() {
+        graph.settings.update { it.copy(vpnWanted = false) }
+        startJob?.cancel()
+        val gen = startRequests
+        scope.launch {
+            lifecycleLock.withLock { if (startRequests == gen) shutdown() }
+            withContext(Dispatchers.Main) {
+                if (startRequests == gen) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
     }
 
     private suspend fun start() {
@@ -147,6 +199,7 @@ class TrackerVpnService : VpnService() {
         dev.onScreenChange = { on -> if (on) scope.launch(Dispatchers.IO) { graph.analyzer.snapshotApps() } }
 
         graph.live.setStatus(VpnStatus.ON)
+        graph.notifier.clearStopped()
         graph.settings.update { it.copy(vpnWanted = true) }
 
         // Recorder flush once a second; analysis every 10 minutes; notification text every 30 s.
@@ -166,6 +219,15 @@ class TrackerVpnService : VpnService() {
             }
         }
         jobs += scope.launch { graph.rulesChanged.collectLatest { rebuildRules() } }
+        // Data limits fill up as apps use data, and reset at midnight, with no rule changing: re-check them.
+        jobs += scope.launch {
+            var last = overBudget()
+            while (isActive) {
+                delay(BUDGET_CHECK_MS)
+                val now = runCatching { overBudget() }.getOrDefault(last)
+                if (now != last) { last = now; rebuildRules() }
+            }
+        }
         jobs += scope.launch {
             graph.settings.prefs.collectLatest { p ->
                 if (p.desktopServer && lan == null) lan = LanServer(graph).also { it.start() }
@@ -180,11 +242,18 @@ class TrackerVpnService : VpnService() {
         val prefs = graph.settings.now
         val rules = graph.db.rules().toMutableList()
         if (prefs.blockTrackers) rules += Rule(-1, Target.AllTrackers, When.ALWAYS)
-        val today = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
-        val over = com.ailegr.trackermap.core.insight.Budgets.check(graph.db.budgets(), graph.db.flows(today), today)
-            .filter { it.exceeded }.map { it.packageName }.toSet()
-        p.book = RuleBook(rules, StoreConfig.blockingLevel, graph.db.quarantined(), over, setOf(packageName))
+        p.book = RuleBook(rules, StoreConfig.blockingLevel, graph.db.quarantined(), overBudget(), setOf(packageName))
     }
+
+    /** Apps over their daily mobile data limit right now. */
+    private fun overBudget(): Set<String> {
+        val limits = graph.db.budgets()
+        if (limits.isEmpty()) return emptySet()
+        val used = graph.db.mobileBytesByApp(todayStartMs())
+        return limits.filter { (pkg, limit) -> (used[pkg] ?: 0L) >= limit }.keys
+    }
+
+    private fun todayStartMs() = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     private fun startForegroundCompat(n: Notification) {
         if (Build.VERSION.SDK_INT >= 34) startForeground(Notifier.STATUS_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -205,21 +274,30 @@ class TrackerVpnService : VpnService() {
     }
 
     override fun onRevoke() {
-        // Another VPN took over, or the person turned us off in Settings.
+        // Another VPN took over, or the person turned us off in Android's VPN settings.
         graph.settings.update { it.copy(vpnWanted = false) }
-        shutdown()
+        startJob?.cancel()
+        runBlocking { withTimeoutOrNull(3_000) { lifecycleLock.withLock { shutdown() } } }
+        graph.notifier.postStopped(
+            "Monitoring stopped",
+            "Another VPN app turned on, or the VPN was turned off in Android settings. Tap to turn monitoring back on.",
+        )
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
-        shutdown()
+        startJob?.cancel()
+        runBlocking { withTimeoutOrNull(3_000) { lifecycleLock.withLock { shutdown() } } }
         scope.cancel()
+        if (current === this) current = null
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_START = "com.ailegr.trackermap.START"
         const val ACTION_STOP = "com.ailegr.trackermap.STOP"
+        const val BUDGET_CHECK_MS = 60_000L
         const val TUN_V4 = "10.215.173.1"
         const val TUN_V6 = "fd00:1:fd00:1:fd00:1:fd00:1"
         const val VIRTUAL_DNS_V4 = "10.215.173.2"
@@ -234,8 +312,15 @@ class TrackerVpnService : VpnService() {
             return true
         }
 
+        @Volatile private var current: TrackerVpnService? = null
+
         fun stop(context: Context) {
-            context.startService(Intent(context, TrackerVpnService::class.java).setAction(ACTION_STOP))
+            // Talk to the running service directly: starting a service from the background (for a
+            // tile tap or a stale screen) is not allowed on Android 8+ and would crash.
+            val s = current
+            if (s != null) { s.stopFromApp(); return }
+            TrackerMapApp.graph.settings.update { it.copy(vpnWanted = false) }
+            TrackerMapApp.graph.live.setStatus(VpnStatus.OFF)
         }
     }
 }

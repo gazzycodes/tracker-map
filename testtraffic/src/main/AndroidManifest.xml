@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <application
+        android:label="Traffic Test"
+        android:usesCleartextTraffic="true">
+
+        <!-- Started by the tests with string extras run, urls, dns and repeat (see Traffic.kt). -->
+        <activity
+            android:name=".TrafficActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The same from the background, for tests with the screen off. -->
+        <receiver android:name=".TrafficReceiver" android:exported="true" />
+
+        <!-- A do-nothing VPN for 10.99.0.0/16 that takes the VPN slot away from Tracker Map. -->
+        <activity
+            android:name=".RivalActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".RivalVpn"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:permission="android.permission.BIND_VPN_SERVICE">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Test-only VPN used by automated tests." />
+        </service>
+    </application>
+</manifest>
