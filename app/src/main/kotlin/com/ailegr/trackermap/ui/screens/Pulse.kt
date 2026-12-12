@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -77,7 +82,7 @@ fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, con
         if (s.feed.isEmpty()) {
             item { Text(if (s.vpnOn) "Waiting for the first connection…" else "Turn on monitoring to see connections as they happen.", color = Palette.Muted, fontSize = 14.sp) }
         }
-        items(s.feed, key = { "e" + it.id }) { e -> FeedRow(e, actions) }
+        items(s.feed, key = { "e" + it.id }) { e -> FeedRow(e, s.use24h, actions) }
     }
 }
 
@@ -102,7 +107,14 @@ private fun PowerSwitch(on: Boolean, starting: Boolean, onClick: () -> Unit) {
             .border(1.5.dp, color.copy(alpha = if (on) glow.value else 0.6f), RoundedCornerShape(50)).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text("⏻", color = color, fontSize = 22.sp)
+        // Drawn, not a font glyph: many phone fonts have no power symbol and show an empty box.
+        Canvas(Modifier.size(22.dp)) {
+            val w = 2.2.dp.toPx()
+            val r = size.minDimension / 2 - w
+            drawArc(color, startAngle = -60f, sweepAngle = 300f, useCenter = false,
+                topLeft = Offset(center.x - r, center.y - r), size = Size(r * 2, r * 2), style = Stroke(w, cap = StrokeCap.Round))
+            drawLine(color, Offset(center.x, center.y - r - w * 0.3f), Offset(center.x, center.y - r * 0.15f), strokeWidth = w, cap = StrokeCap.Round)
+        }
     }
 }
 
@@ -134,7 +146,11 @@ private fun StatsCard(s: PulseState) {
         }
         Spacer(Modifier.size(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}", style = Type.Mono, modifier = Modifier.weight(1f))
+            val wifi = (s.todayBytes - s.mobileBytes).coerceAtLeast(0)
+            Text(
+                "Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}" + if (wifi > 0) " · Wi-Fi ${Format.bytes(wifi)}" else "",
+                style = Type.Mono, modifier = Modifier.weight(1f),
+            )
             if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))
             Spacer(Modifier.width(10.dp))
             Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
@@ -147,9 +163,18 @@ internal fun gradeOf(score: Int) = when { score >= 85 -> "A"; score >= 70 -> "B"
 @Composable
 private fun PrivateDnsHint(actions: UiActions) {
     Spacer(Modifier.size(10.dp))
-    GlassCard(Modifier.fillMaxWidth(), accent = Palette.Amber, onClick = { actions.openSystemSettings(SystemScreen.PRIVATE_DNS) }) {
-        Text("Private DNS is hiding some names", color = Palette.Amber, fontWeight = FontWeight.SemiBold)
-        Text("Your phone sends DNS to a private server, so some connections show only an address. Set Private DNS to Automatic to see every name. Tap to open settings.", color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp)
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Private DNS is on", color = Palette.Text, fontWeight = FontWeight.SemiBold)
+        Text(
+            "That's fine to keep, for example to block ads. Most connections still get their name from the secure connection itself; " +
+                "a few will show only an address.",
+            color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp,
+        )
+        Spacer(Modifier.size(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionButton("Got it") { actions.hidePrivateDnsNote() }
+            ActionButton("DNS settings") { actions.openSystemSettings(SystemScreen.PRIVATE_DNS) }
+        }
     }
 }
 
@@ -168,16 +193,17 @@ private fun AlertMini(a: AlertUi, onOpen: () -> Unit) {
     }
 }
 
-private val timeFmt = object : ThreadLocal<SimpleDateFormat>() { override fun initialValue() = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH) }
+private val time24 = object : ThreadLocal<SimpleDateFormat>() { override fun initialValue() = SimpleDateFormat("HH:mm:ss", Locale.ENGLISH) }
+private val time12 = object : ThreadLocal<SimpleDateFormat>() { override fun initialValue() = SimpleDateFormat("h:mm:ss a", Locale.ENGLISH) }
 
 @Composable
-private fun FeedRow(e: LiveEvent, actions: UiActions) {
+private fun FeedRow(e: LiveEvent, use24h: Boolean, actions: UiActions) {
     val c = Palette.tone(e.tone)
     Row(
         Modifier.fillMaxWidth().clickable(enabled = e.pkg != null) { e.pkg?.let(actions::openApp) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(timeFmt.get()!!.format(Date(e.atMs)), style = Type.Mono.copy(fontSize = 11.sp), modifier = Modifier.width(62.dp))
+        Text((if (use24h) time24 else time12).get()!!.format(Date(e.atMs)), style = Type.Mono.copy(fontSize = 11.sp), modifier = Modifier.width(if (use24h) 62.dp else 76.dp))
         Dot(c, 6.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {

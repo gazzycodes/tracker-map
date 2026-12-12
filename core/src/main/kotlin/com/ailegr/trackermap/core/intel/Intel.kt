@@ -20,6 +20,12 @@ data class Destination(
     val networkOwner: String?,
     val stalkerware: StalkerwareHit?,
     val randomName: Boolean,
+    /**
+     * True when the address belongs to a global edge network (Google, Meta, Cloudflare, Akamai...).
+     * Those networks announce the same addresses from many cities, so the registry country is
+     * meaningless; the server that answers is almost always one close to the phone.
+     */
+    val edge: Boolean = false,
 ) {
     val isTracker get() = tracker?.isTracking == true
     val category get() = tracker?.category
@@ -33,10 +39,16 @@ class Intel(
     val land: LandDots,
     val stalkerware: StalkerwareDb,
 ) {
+    /** The phone's own country (SIM, network or locale), used for edge networks. Two-letter, upper case. */
+    @Volatile var homeCountry: String? = null
+
     fun describe(host: String?, ip: IpAddr?): Destination {
         val tracker = trackers.match(host)
-        val cc = ip?.let { ipIntel.country(it) }
         val asn = ip?.let { ipIntel.asn(it) } ?: 0
+        val edge = asn in IpIntel.EDGE_ASNS
+        // For edge networks the registry says "US" or "Australia" for the whole block; the
+        // answering server is nearby, so show the phone's own country (or nothing, if unknown).
+        val cc = if (edge) homeCountry else ip?.let { ipIntel.country(it) }
         val netOwner = ipIntel.networkOwner(asn)
         val stalk = stalkerware.byHost(host) ?: ip?.let { stalkerware.byIp(it.toString()) }
         val owner = tracker?.company?.name
@@ -45,7 +57,7 @@ class Intel(
             ?: host?.let { Domains.registrable(it) }
             ?: "Unknown"
         val random = host != null && tracker == null && !Domains.onSharedHosting(host) && Domains.randomness(host) >= 0.55
-        return Destination(host, ip, owner, tracker?.company?.id, tracker, cc, asn, netOwner, stalk, random)
+        return Destination(host, ip, owner, tracker?.company?.id, tracker, cc, asn, netOwner, stalk, random, edge)
     }
 
     companion object {

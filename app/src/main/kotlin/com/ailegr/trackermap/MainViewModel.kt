@@ -83,7 +83,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     val apps: StateFlow<List<AppRow>> = _apps.asStateFlow()
     private val _sort = MutableStateFlow(AppSort.DATA)
     val sort: StateFlow<AppSort> = _sort.asStateFlow()
-    private val _showSystem = MutableStateFlow(false)
+    // Show every app that went online by default; Google Play services and friends are often the busiest.
+    private val _showSystem = MutableStateFlow(true)
     val showSystem: StateFlow<Boolean> = _showSystem.asStateFlow()
     private val _detail = MutableStateFlow<AppDetailState?>(null)
     val detail: StateFlow<AppDetailState?> = _detail.asStateFlow()
@@ -107,6 +108,9 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     init {
         viewModelScope.launch { graph.live.snapshot.collect { updatePulse() } }
+        // The world map comes from the offline data, which loads in the background: redraw once
+        // it is ready, so the first screen's globe has land on it even before the VPN starts.
+        viewModelScope.launch { graph.intel(); updatePulse() }
         viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 runCatching { refreshSlow() }
@@ -142,7 +146,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             arcs = s.arcs,
             topAlerts = alerts.sortedWith(compareByDescending<AlertUi> { it.severity }).take(3),
             feed = s.feed,
-            privateDnsWarning = s.privateDns,
+            privateDnsWarning = s.privateDns && !graph.settings.now.privateDnsNoteHidden,
+            use24h = android.text.format.DateFormat.is24HourFormat(app),
             landLat = intel.land.lat, landLon = intel.land.lon,
         )
     }
@@ -165,7 +170,12 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         _detail.value?.let { loadDetail(it.pkg) }
     }
 
-    private fun isSystem(pkg: String) = pkg.startsWith("android") || graph.catalog[pkg]?.isSystem == true
+    /** Background system parts with no icon in the launcher. Preinstalled apps you open (Photos, Chrome) are not. */
+    private fun isSystem(pkg: String): Boolean {
+        if (pkg.startsWith("android")) return true
+        val info = graph.catalog[pkg] ?: return true
+        return info.isSystem && info.hiddenFromLauncher
+    }
 
     private fun refreshApps(now: Long) {
         val from = now - 7 * DAY
@@ -404,6 +414,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     }
 
     override fun clearHistory() = io { db.clearHistory(); graph.live.clearFeed(); refreshSlow() }.let { }
+
+    override fun hidePrivateDnsNote() = graph.settings.update { it.copy(privateDnsNoteHidden = true) }
 
     override fun finishOnboarding() {
         graph.settings.update { it.copy(onboarded = true, disclosureAccepted = true) }

@@ -72,6 +72,8 @@ data class PulseState(
     val feed: List<LiveEvent> = emptyList(),
     /** Private DNS hides names from us; we suggest turning it to Automatic. */
     val privateDnsWarning: Boolean = false,
+    /** Follow the phone's 12/24-hour clock setting. */
+    val use24h: Boolean = true,
     val landLat: FloatArray = FloatArray(0),
     val landLon: FloatArray = FloatArray(0),
 ) {

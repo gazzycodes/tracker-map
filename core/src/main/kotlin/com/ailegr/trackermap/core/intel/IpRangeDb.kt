@@ -103,6 +103,23 @@ class IpIntel(
             return map
         }
 
+        /**
+         * Networks that serve the same addresses from data centres all over the world (anycast or
+         * edge caches inside local ISPs), so a registry country tells you nothing about where the
+         * server is. Regional clouds (AWS, Azure, Google Cloud) are left out: their ranges are per region.
+         */
+        val EDGE_ASNS: Set<Int> = setOf(
+            15169, 36040, 19527, 43515, // Google, YouTube
+            32934, 63293,               // Meta
+            13335, 209242,              // Cloudflare
+            20940, 16625, 21342, 35994, // Akamai
+            54113,                      // Fastly
+            2906,                       // Netflix Open Connect
+            714, 6185,                  // Apple
+            22822,                      // Edgio / Limelight
+            60068, 212238,              // CDN77 / Datacamp
+        )
+
         /** Big networks named the way people know them. */
         val WELL_KNOWN_ASNS: Map<Int, String> = mapOf(
             15169 to "Google", 396982 to "Google Cloud", 36040 to "YouTube (Google)", 19527 to "Google",

@@ -47,6 +47,17 @@ class DeviceState(private val context: Context) {
         override fun onLost(network: Network) { networks.remove(network); recompute() }
     }
 
+    // Tracker Map leaves itself out of its own VPN, so its default network is the real one that
+    // Android sends traffic over (Wi-Fi or mobile data), not the VPN.
+    @Volatile private var defaultNetwork: Network? = null
+    private val defaultCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) { defaultNetwork = network; recompute() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) { defaultNetwork = network; recompute() }
+        }
+        override fun onLost(network: Network) { if (defaultNetwork == network) defaultNetwork = null; recompute() }
+    }
+
     fun start() {
         screenOn = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
         val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_USER_PRESENT) }
@@ -58,20 +69,32 @@ class DeviceState(private val context: Context) {
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
         cm.registerNetworkCallback(req, netCallback)
+        runCatching { cm.registerDefaultNetworkCallback(defaultCallback) }
     }
 
     fun stop() {
         runCatching { context.unregisterReceiver(screenReceiver) }
         runCatching { cm.unregisterNetworkCallback(netCallback) }
+        runCatching { cm.unregisterNetworkCallback(defaultCallback) }
         networks.clear()
     }
 
     private fun recompute() {
-        // Prefer Wi-Fi, like Android does when both are up.
         val entries = networks.values.filter { it.first != null }
-        val wifi = entries.firstOrNull { it.first!!.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || it.first!!.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) }
-        val cell = entries.firstOrNull { it.first!!.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) }
-        val active = wifi ?: cell ?: entries.firstOrNull()
+        fun Pair<NetworkCapabilities?, LinkProperties?>.isWifi() =
+            first!!.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || first!!.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        fun Pair<NetworkCapabilities?, LinkProperties?>.isCell() = first!!.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+        fun Pair<NetworkCapabilities?, LinkProperties?>.validated() = first!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        // 1. The network Android actually uses. 2. Otherwise a working (validated) one, Wi-Fi first,
+        // because a Wi-Fi with no internet (a hotspot that dropped, a captive portal) is often still "connected".
+        val fromDefault = defaultNetwork?.let { networks[it] }?.takeIf { it.first != null }
+        val active = fromDefault
+            ?: entries.firstOrNull { it.isWifi() && it.validated() }
+            ?: entries.firstOrNull { it.isCell() && it.validated() }
+            ?: entries.firstOrNull { it.isCell() }
+            ?: entries.firstOrNull()
+        val wifi = active?.takeIf { it.isWifi() }
+        val cell = active?.takeIf { it.isCell() }
         net = when {
             active == null -> NetType.NONE
             active === wifi -> NetType.WIFI

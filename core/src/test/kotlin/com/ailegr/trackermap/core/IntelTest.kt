@@ -65,6 +65,27 @@ class IntelTest {
         assertEquals("Google", unknown.owner)
     }
 
+    @Test fun edgeNetworksUseThePhonesCountry() {
+        // Google's APNIC block is registered to Australia, but the server answering a phone in
+        // India sits in India: the registry country must not be shown for edge networks.
+        val googleV6 = IpAddr.parse("2404:6800:4013:813::200e")!!
+        val meta = IpAddr.parse("57.144.81.33")!!
+        val home = intel.homeCountry
+        try {
+            intel.homeCountry = "IN"
+            val d = intel.describe("www.google.com", googleV6)
+            assertTrue(d.edge)
+            assertEquals("IN", d.countryCode)
+            assertEquals("IN", intel.describe("graph.facebook.com", meta).countryCode)
+            intel.homeCountry = null
+            assertNull(intel.describe("www.google.com", googleV6).countryCode)
+            // Ordinary networks keep their registry country.
+            val hetzner = intel.describe(null, IpAddr.parse("88.198.0.1"))
+            assertTrue(!hetzner.edge)
+            assertEquals("DE", hetzner.countryCode)
+        } finally { intel.homeCountry = home }
+    }
+
     @Test fun stalkerware() {
         val hit = intel.stalkerware.byIp("69.64.74.239")
         assertNotNull(hit)

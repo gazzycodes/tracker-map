@@ -29,6 +29,7 @@ interface UiActions {
     fun updateSettings(change: (SettingsState) -> SettingsState)
     fun clearHistory()
     fun finishOnboarding()
+    fun hidePrivateDnsNote()
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }
@@ -56,4 +57,5 @@ open class NoActions : UiActions {
     override fun updateSettings(change: (SettingsState) -> SettingsState) {}
     override fun clearHistory() {}
     override fun finishOnboarding() {}
+    override fun hidePrivateDnsNote() {}
 }

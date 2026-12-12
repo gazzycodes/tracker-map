@@ -46,8 +46,8 @@ fun AppsScreen(apps: List<AppRow>, sort: AppSort, showSystem: Boolean, actions: 
                 Pill("Most data", sort == AppSort.DATA) { actions.setAppSort(AppSort.DATA) }
                 Pill("Riskiest", sort == AppSort.RISK, Palette.Magenta) { actions.setAppSort(AppSort.RISK) }
                 Pill("Most trackers", sort == AppSort.TRACKERS, Palette.Amber) { actions.setAppSort(AppSort.TRACKERS) }
-                Pill("Changed lately", sort == AppSort.NEWEST_CHANGE) { actions.setAppSort(AppSort.NEWEST_CHANGE) }
-                Pill("System apps", showSystem, Palette.Muted) { actions.setShowSystemApps(!showSystem) }
+                Pill("Updated lately", sort == AppSort.NEWEST_CHANGE) { actions.setAppSort(AppSort.NEWEST_CHANGE) }
+                Pill("Background system apps", showSystem, Palette.Muted) { actions.setShowSystemApps(!showSystem) }
             }
         }
         if (apps.isEmpty()) item { EmptyNote("No app has gone online since monitoring started. Use your phone as usual and they'll show up here.") }
@@ -63,7 +63,7 @@ private fun AppRowView(a: AppRow, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(a.label, color = if (a.blocked) Palette.Grey else Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                if (a.changed) Tag("changed", Palette.Amber)
+                if (a.changed) Tag("updated", Palette.Amber)
                 if (a.blocked) Tag("blocked", Palette.Grey)
                 if (a.quarantined) Tag("quarantined", Palette.Magenta)
             }

@@ -48,6 +48,7 @@ class Graph(val context: Context) {
     init {
         scope.launch(Dispatchers.IO) {
             val i = runCatching { loadIntel() }.getOrElse { Intel.EMPTY }
+            i.homeCountry = homeCountry()
             intelCache = i
             intelReady.complete(i)
         }
@@ -55,6 +56,17 @@ class Graph(val context: Context) {
         scope.launch {
             settings.prefs.map { it.blockTrackers to it.quarantineNewApps }.distinctUntilChanged().drop(1).collect { notifyRulesChanged() }
         }
+    }
+
+    /** Two-letter country of the phone: mobile network, then SIM, then the language setting. */
+    private fun homeCountry(): String? {
+        val tm = context.getSystemService(android.telephony.TelephonyManager::class.java)
+        val candidates = listOf(
+            runCatching { tm?.networkCountryIso }.getOrNull(),
+            runCatching { tm?.simCountryIso }.getOrNull(),
+            java.util.Locale.getDefault().country,
+        )
+        return candidates.firstOrNull { it != null && it.length == 2 }?.uppercase(java.util.Locale.ROOT)
     }
 
     /**

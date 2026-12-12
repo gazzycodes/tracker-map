@@ -29,7 +29,7 @@ object Format {
             m < 1 -> "just now"
             m < 60 -> "$m min ago"
             m < 60 * 24 -> "${m / 60} h ago"
-            else -> "${m / (60 * 24)} days ago"
+            else -> { val d = m / (60 * 24); if (d == 1L) "1 day ago" else "$d days ago" }
         }
     }
 

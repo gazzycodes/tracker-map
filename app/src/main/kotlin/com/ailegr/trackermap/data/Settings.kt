@@ -28,6 +28,8 @@ data class Prefs(
     val capturePcap: Boolean = false,
     val desktopServer: Boolean = false,
     val desktopPin: String = "",
+    /** The person chose Private DNS on purpose (e.g. for ad blocking) and hid the note about it. */
+    val privateDnsNoteHidden: Boolean = false,
 ) {
     val plan get() = Plan(planRupees, planGbPerDay, planDays)
 }
@@ -65,6 +67,7 @@ class Settings(context: Context) {
         crowdServer = sp.getString("crowd_server", "") ?: "",
         capturePcap = sp.getBoolean("capture_pcap", false),
         desktopServer = sp.getBoolean("desktop_server", false),
+        privateDnsNoteHidden = sp.getBoolean("private_dns_note_hidden", false),
         desktopPin = sp.getString("desktop_pin", "") ?: "",
     )
 
@@ -88,6 +91,7 @@ class Settings(context: Context) {
             .putString("crowd_server", p.crowdServer)
             .putBoolean("capture_pcap", p.capturePcap)
             .putBoolean("desktop_server", p.desktopServer)
+            .putBoolean("private_dns_note_hidden", p.privateDnsNoteHidden)
             .putString("desktop_pin", p.desktopPin)
             .apply()
     }
