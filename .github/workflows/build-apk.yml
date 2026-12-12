@@ -29,6 +29,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Keep the same debug signing key across builds, so a new build installs over the old one
+      # as an update instead of failing with "App not installed". The key is created on the first
+      # build and kept in the Actions cache. GitHub drops a cache that goes unused for 7 days;
+      # after that the next build gets a new key and the old app has to be uninstalled once.
+      - name: Reuse the debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
       - name: Unit tests (core)
         run: ./gradlew --no-daemon :core:test
 
