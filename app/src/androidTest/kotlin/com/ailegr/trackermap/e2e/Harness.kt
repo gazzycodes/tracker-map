@@ -109,7 +109,10 @@ object H {
     /** Live numbers redraw the screen often; a row found a moment ago can be redrawn before the tap lands. */
     fun tap(text: String, timeoutMs: Long = 8_000) {
         for (attempt in 1..3) {
-            try { find(text, timeoutMs).click(); device.waitForIdle(2_000); return }
+            try {
+                val b = find(text, timeoutMs).visibleBounds
+                device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
+            }
             catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e; Thread.sleep(300) }
         }
     }
@@ -119,9 +122,26 @@ object H {
         device.swipe(w / 2, (h * 0.70).toInt(), w / 2, (h * 0.30).toInt(), 20)
     }
 
-    fun scrollToTop() = repeat(6) {
-        val w = device.displayWidth; val h = device.displayHeight
-        device.swipe(w / 2, (h * 0.25).toInt(), w / 2, (h * 0.80).toInt(), 10)
+    fun scrollToTop() {
+        repeat(6) {
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.25).toInt(), w / 2, (h * 0.80).toInt(), 10)
+        }
+        // A tap on a list that is still gliding only stops it; wait until it rests.
+        Thread.sleep(700); device.waitForIdle(2_000)
+    }
+
+    /**
+     * Taps where the element is. The live numbers redraw the screen several times a second, so the
+     * element's node can be replaced between finding it and tapping it; its place on screen doesn't move.
+     */
+    fun click(sel: BySelector, timeoutMs: Long = 8_000) {
+        repeat(3) { attempt ->
+            val o = device.wait(Until.findObject(sel), timeoutMs) ?: throw AssertionError("Not on screen: $sel")
+            val b = runCatching { o.visibleBounds }.getOrNull()
+            if (b != null) { device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return }
+            if (attempt == 2) throw AssertionError("Kept changing under the tap: $sel")
+        }
     }
 
     /**

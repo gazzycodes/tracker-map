@@ -292,8 +292,7 @@ class E2eTest {
     @Test fun t12_spywareScan() {
         H.ensureOn()
         H.launch(); tab("More"); tab("More"); tap("Spyware scan")
-        val button = H.device.wait(Until.findObject(By.text(Pattern.compile("Scan( again)?"))), 8_000) ?: throw AssertionError("no scan button")
-        button.click()
+        H.click(By.text(Pattern.compile("Scan( again)?")))
         assertTrue("scan didn't finish", H.device.wait(Until.hasObject(By.text("Scan again")), 60_000))
     }
 
@@ -366,7 +365,7 @@ class E2eTest {
         sh("cmd statusbar collapse")
         // And on again with the power button in the app.
         H.launch(); H.scrollToTop()
-        (H.powerButton() ?: throw AssertionError("power button not found")).click()
+        H.click(By.desc(Pattern.compile("Monitoring (on|off)")))
         H.answerSystemDialogs(4_000)
         waitUntil("on from the power button", 20_000) { H.vpnOn && H.systemVpnUp() }
     }
