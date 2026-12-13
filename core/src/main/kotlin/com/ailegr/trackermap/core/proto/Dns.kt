@@ -161,7 +161,9 @@ object Dns {
         ans[0] = 0xc0.toByte(); ans[1] = 12 // pointer to question name
         ans[2] = (q.type ushr 8).toByte(); ans[3] = q.type.toByte()
         ans[5] = 1
-        ans[9] = 60 // ttl 60s
+        // TTL 0: Android keeps one DNS cache for every app on the VPN, so a cached 0.0.0.0 for a blocked app
+        // would also break that name for allowed apps, and for the same app after it is unblocked.
+        ans[9] = 0
         ans[11] = rdata.size.toByte()
         return header + ans
     }

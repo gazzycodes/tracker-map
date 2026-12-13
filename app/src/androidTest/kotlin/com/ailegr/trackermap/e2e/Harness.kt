@@ -105,7 +105,13 @@ object H {
         return o
     }
 
-    fun tap(text: String, timeoutMs: Long = 8_000) { find(text, timeoutMs).click(); device.waitForIdle(2_000) }
+    /** Live numbers redraw the screen often; a row found a moment ago can be redrawn before the tap lands. */
+    fun tap(text: String, timeoutMs: Long = 8_000) {
+        for (attempt in 1..3) {
+            try { find(text, timeoutMs).click(); device.waitForIdle(2_000); return }
+            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e; Thread.sleep(300) }
+        }
+    }
 
     fun swipeUp() {
         val w = device.displayWidth; val h = device.displayHeight

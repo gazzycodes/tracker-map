@@ -62,6 +62,8 @@ class ParsingTest {
         assertTrue(rm.isResponse)
         assertEquals(0x1234, rm.id)
         assertEquals(listOf(IpAddr.parse("0.0.0.0")), rm.addresses)
+        // Never cached: Android shares one DNS cache between all apps on the VPN.
+        assertEquals(0L, rm.answers.single().ttl)
     }
 
     @Test fun dnsAnswerWithCompressionAndCname() {
