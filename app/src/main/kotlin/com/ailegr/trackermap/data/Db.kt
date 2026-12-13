@@ -151,7 +151,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         arrayOf(fromMs.toString()),
     ).use { c -> c.list { AppTotals(it.getString(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getLong(6), it.getInt(7)) } }
 
-    /** Bytes per 15-minute slot for one app, for its sparkline. */
+    /** When the oldest connection still kept started, or null with no history. */
+    fun firstFlowAt(): Long? = readableDatabase.rawQuery("SELECT MIN(start) FROM flows", null)
+        .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+
+    /** Bytes per [slotMs] slot for one app, for its sparkline. */
     fun appSparkline(pkg: String, fromMs: Long, slots: Int, slotMs: Long): LongArray {
         val out = LongArray(slots)
         readableDatabase.rawQuery(

@@ -224,6 +224,7 @@ object H {
 class FailureCapture : TestWatcher() {
     override fun failed(e: Throwable?, d: Description) {
         H.log("FAILED ${d.methodName}: ${e?.message}")
+        runCatching { H.log("STATE vpn=${H.status} systemVpn=${H.systemVpnUp()} phoneNet=${H.net()} relay: ${com.ailegr.trackermap.vpn.TrackerVpnService.debugState()}") }
         H.dump("FAIL-${d.methodName}")
     }
     override fun starting(d: Description) { H.log("START ${d.methodName}") }

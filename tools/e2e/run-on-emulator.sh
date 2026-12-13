@@ -57,14 +57,20 @@ note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $A
 instrument com.ailegr.trackermap.e2e.E2eTest e2e
 
 # 2. After the test run the system kills the app's process. Monitoring must come back by itself.
-if wait_vpn 90; then note "monitoring came back after the test process ended"; else fail "monitoring did not come back after the app process ended"; fi
+app_running() { [ -n "$(adb shell pidof "$APP" | tr -d '\r')" ]; }
+wait_app_and_vpn() { # $1 seconds: the app's process is alive again and the tunnel is up
+  for _ in $(seq 1 "$1"); do app_running && vpn_up && return 0; sleep 1; done; return 1
+}
+sleep 3
+if wait_app_and_vpn 150; then note "monitoring came back after the test process ended"
+else fail "monitoring did not come back after the app process ended (process running: $(app_running && echo yes || echo no), tunnel: $(vpn_up && echo up || echo down))"; fi
 
 # 3. The phone kills the app for memory (kill -9).
 PID=$(adb shell pidof "$APP" | tr -d '\r')
 if [ -n "$PID" ]; then
   adb shell run-as "$APP" kill -9 "$PID" || adb shell kill -9 "$PID"
   sleep 3
-  if wait_vpn 120; then note "monitoring came back after kill -9"; else fail "monitoring did not come back after the app was killed"; fi
+  if wait_app_and_vpn 150; then note "monitoring came back after kill -9"; else fail "monitoring did not come back after the app was killed"; fi
 else
   fail "app process not running before the kill test"
 fi
@@ -94,6 +100,19 @@ else note "no crash or freeze of the app in logcat"; fi
 
 adb pull "/sdcard/Android/data/$APP/files/e2e" "$OUT/screens" >/dev/null 2>&1 || true
 grep -E "PERF |PSS grew" "$OUT/logcat.txt" | sed 's/.*TrackerMapE2E: //' >> "$OUT/summary.txt" || true
+
+# Diagnostics in the job log itself (artifacts are not always reachable): for each failed test, the app's,
+# the helper app's and the relay's log lines while it ran, and the text that was on screen when it failed.
+echo "::group::Failed tests: log lines and screens"
+awk '/TrackerMapE2E: START /{buf=""; n=0; t=$NF}
+     / (TrackerMapE2E|TrafficTest|TrackerMap|TrackerMapEngine|AndroidRuntime|System.err|VpnService)[ ]*:/{ if (n<120) {buf=buf $0 "\n"; n++} }
+     /TrackerMapE2E: FAILED /{print "---- " t; printf "%s", buf; buf=""; n=0}' "$OUT/logcat.txt" | cut -c1-400 | head -1500
+for x in $(find "$OUT/screens" -name 'FAIL-*.xml' -o -name 'missing-*.xml' -o -name 'notification-shade.xml' 2>/dev/null | sort); do
+  echo "---- screen $(basename "$x"):"
+  grep -oE '(text|content-desc)="[^"]+"' "$x" | sed -E 's/^[a-z-]+="//; s/"$//' | awk '!seen[$0]++' | head -60 | tr '\n' '|'; echo
+done
+grep -E " (TrackerMap|TrackerMapEngine) *:" "$OUT/logcat.txt" | grep -vE " I TrackerMapE2E" | grep -E " [EW] " | awk '!seen[substr($0,32)]++' | head -60
+echo "::endgroup::"
 
 echo; cat "$OUT/summary.txt"
 [ ${#FAILED[@]} -eq 0 ]

@@ -190,6 +190,10 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val firstSeen = db.firstContactByApp()
         val newTracker = db.contacts(now - DAY, 500)
             .filter { c -> c.tracker && c.atMs - (firstSeen[c.pkg] ?: c.atMs) >= DAY }.map { it.pkg }.toSet()
+        // The sparkline covers the last 24 hours, or only the time since monitoring started when that is shorter,
+        // so a first day doesn't draw as a flat line with one spike at the end.
+        val sparkFrom = maxOf(now - DAY, minOf(db.firstFlowAt() ?: now - DAY, now - 24 * 60_000L))
+        val sparkSlot = ((now - sparkFrom) / 24).coerceAtLeast(60_000L)
         val rows = totals.map { t ->
             val info = graph.catalog[t.pkg]
             val score = scoreCache[t.pkg]
@@ -198,7 +202,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 score = score?.score ?: 100, grade = score?.grade ?: "A",
                 bytesUp = t.up, bytesDown = t.down, trackers = score?.trackerCompanies ?: 0, companies = t.companies,
                 lastSeenMs = t.lastMs, lastSeenText = Format.minutesAgo(now, t.lastMs),
-                spark = db.appSparkline(t.pkg, now - DAY, 24, 3_600_000L).toList(),
+                spark = db.appSparkline(t.pkg, sparkFrom, 24, sparkSlot).toList(),
                 blocked = rules.any { r -> !r.allow && r.forApp == null && (r.target as? Target.App)?.packageName == t.pkg && r.whenever == When.ALWAYS },
                 quarantined = t.pkg in quarantined,
                 change = when {

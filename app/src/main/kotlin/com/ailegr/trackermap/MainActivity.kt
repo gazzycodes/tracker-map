@@ -81,6 +81,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        // Android 12+'s "capture more" (long screenshot) crashes this Compose version when a list changes
+        // mid-capture (found by the random-tap test on Android 15). Plain screenshots still work.
+        if (Build.VERSION.SDK_INT >= 31) window.decorView.scrollCaptureHint = android.view.View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)

@@ -47,8 +47,16 @@ class Graph(val context: Context) {
 
     init {
         scope.launch(Dispatchers.IO) {
-            val i = runCatching { loadIntel() }.getOrElse { Intel.EMPTY }
+            // A failed load must never leave the app without company and country data for good:
+            // log it, copy the files out again and retry once; only then fall back to an empty set.
+            val i = runCatching { loadIntel(fresh = false) }
+                .recoverCatching { e -> android.util.Log.e("TrackerMap", "offline data failed to load, copying again", e); loadIntel(fresh = true) }
+                .getOrElse { e -> android.util.Log.e("TrackerMap", "offline data unavailable", e); Intel(
+                    com.ailegr.trackermap.core.intel.TrackerDb.EMPTY, com.ailegr.trackermap.core.intel.IpIntel.EMPTY,
+                    com.ailegr.trackermap.core.intel.Countries.EMPTY, com.ailegr.trackermap.core.intel.LandDots.EMPTY,
+                    com.ailegr.trackermap.core.intel.StalkerwareDb.EMPTY) }
             i.homeCountry = homeCountry()
+            android.util.Log.i("TrackerMap", "offline data: ${i.trackers.companies.size} tracker companies, ${i.land.size} land dots, home=${i.homeCountry}")
             intelCache = i
             intelReady.complete(i)
         }
@@ -73,18 +81,25 @@ class Graph(val context: Context) {
      * Assets inside the APK are compressed, so the data files are copied to private storage once
      * (and again after each app update) and memory-mapped from there.
      */
-    private fun loadIntel(): Intel {
+    private fun loadIntel(fresh: Boolean): Intel {
         val dir = File(context.filesDir, "intel")
         val stamp = File(dir, ".version")
         val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
-        if (!stamp.exists() || stamp.readText() != version) {
+        if (fresh || !stamp.exists() || stamp.readText() != version) {
+            stamp.delete()
             dir.mkdirs()
+            var allCopied = true
             for (name in Intel.FILES) {
-                runCatching {
-                    context.assets.open("intel/$name").use { input -> File(dir, name).outputStream().use { input.copyTo(it) } }
-                }
+                // Write to a temporary name and rename, so a copy cut short (app killed, storage full)
+                // never leaves a half file that a later start would trust.
+                val ok = runCatching {
+                    val tmp = File(dir, "$name.tmp")
+                    context.assets.open("intel/$name").use { input -> tmp.outputStream().use { input.copyTo(it) } }
+                    check(tmp.renameTo(File(dir, name))) { "rename failed" }
+                }.onFailure { android.util.Log.e("TrackerMap", "copying $name failed", it) }.isSuccess
+                allCopied = allCopied && ok
             }
-            stamp.writeText(version)
+            if (allCopied) stamp.writeText(version)
         }
         return Intel.loadDir(dir)
     }

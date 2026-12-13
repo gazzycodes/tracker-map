@@ -348,6 +348,14 @@ class TrackerVpnService : VpnService() {
 
         @Volatile private var current: TrackerVpnService? = null
 
+        /** One line on the relay's insides, for bug reports and the end-to-end tests' failure logs. */
+        fun debugState(): String {
+            val s = current ?: return "service not running"
+            val e = s.engine; val d = s.device
+            return "tun=${s.tun != null} engine=${e != null} tcp=${e?.activeTcp} udp=${e?.activeUdp} dropped=${e?.dropped} " +
+                "net=${d?.net} dns=${d?.dnsServers} privateDns=${d?.privateDnsActive} screenOn=${d?.screenOn}"
+        }
+
         fun stop(context: Context) {
             // Talk to the running service directly: starting a service from the background (for a
             // tile tap or a stale screen) is not allowed on Android 8+ and would crash.

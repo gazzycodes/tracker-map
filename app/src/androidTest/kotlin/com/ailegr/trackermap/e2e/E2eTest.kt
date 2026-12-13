@@ -56,7 +56,8 @@ class E2eTest {
 
     private fun openDetail() {
         H.launch(app = TT)
-        find("Who it talks to", 10_000, scroll = false)
+        // The detail page opens at the top; on a small screen the section is below the fold, as for a person.
+        find("Who it talks to", 10_000, scroll = true)
     }
 
     private fun rulesFor(w: When) = graph.db.rules().any { !it.allow && (it.target as? Target.App)?.packageName == TT && it.whenever == w }
@@ -304,8 +305,11 @@ class E2eTest {
         val tile = "${H.pkg}/com.ailegr.trackermap.work.QuickTile"
         sh("cmd statusbar add-tile $tile")
         try {
+            // A person opens Quick Settings first; the tile only answers while it's showing.
+            sh("cmd statusbar expand-settings"); Thread.sleep(1_500)
             sh("cmd statusbar click-tile $tile")
             waitUntil("off from the tile", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+            sh("cmd statusbar expand-settings"); Thread.sleep(1_500)
             sh("cmd statusbar click-tile $tile")
             waitUntil("on from the tile", 20_000) { H.vpnOn && H.systemVpnUp() }
         } finally {
@@ -320,8 +324,11 @@ class E2eTest {
         H.device.openNotification()
         var off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
         if (off == null) {
-            // Quiet notifications are collapsed: expand it like a person would.
-            H.device.wait(Until.findObject(By.textContains("Tracker Map is watching")), 6_000)?.swipe(Direction.DOWN, 0.8f)
+            // Quiet notifications are collapsed: expand it like a person would (its arrow, or a swipe down).
+            val title = H.device.wait(Until.findObject(By.textContains("Tracker Map is watching")), 6_000)
+            var row = title; var arrow: androidx.test.uiautomator.UiObject2? = null
+            repeat(6) { if (arrow == null && row != null) { arrow = row!!.findObject(By.res("android:id/expand_button")); row = row!!.parent } }
+            if (arrow != null) arrow!!.click() else title?.swipe(Direction.DOWN, 0.8f)
             off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
         }
         if (off == null) { H.dump("notification-shade"); throw AssertionError("No \"Turn off\" button on the status notification") }
