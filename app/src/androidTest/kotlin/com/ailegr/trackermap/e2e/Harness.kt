@@ -108,12 +108,12 @@ object H {
 
     /** Live numbers redraw the screen often; a row found a moment ago can be redrawn before the tap lands. */
     fun tap(text: String, timeoutMs: Long = 8_000) {
-        for (attempt in 1..3) {
+        for (attempt in 1..8) {
             try {
                 val b = find(text, timeoutMs).visibleBounds
                 device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
             }
-            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 3) throw e; Thread.sleep(300) }
+            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 8) throw e; Thread.sleep(150L * attempt) }
         }
     }
 
@@ -136,11 +136,12 @@ object H {
      * element's node can be replaced between finding it and tapping it; its place on screen doesn't move.
      */
     fun click(sel: BySelector, timeoutMs: Long = 8_000) {
-        repeat(3) { attempt ->
+        repeat(8) { attempt ->
             val o = device.wait(Until.findObject(sel), timeoutMs) ?: throw AssertionError("Not on screen: $sel")
             val b = runCatching { o.visibleBounds }.getOrNull()
             if (b != null) { device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return }
-            if (attempt == 2) throw AssertionError("Kept changing under the tap: $sel")
+            if (attempt == 7) throw AssertionError("Kept changing under the tap: $sel")
+            Thread.sleep(150L * (attempt + 1))
         }
     }
 
@@ -151,6 +152,11 @@ object H {
     fun dismissSystemAnr(): Boolean {
         var any = false
         repeat(3) {
+            if (device.hasObject(By.textContains("keeps stopping")) || device.hasObject(By.textContains("has stopped"))) {
+                // Another app crashed in the background (the emulator's launcher does this); close its notice.
+                val close = device.findObject(By.text(Pattern.compile("(?i)close app|ok"))) ?: return any
+                runCatching { close.click() }; any = true; Thread.sleep(1_000); return@repeat
+            }
             if (!device.hasObject(By.textContains("isn't responding"))) return any
             val wait = device.findObject(By.text(Pattern.compile("(?i)wait"))) ?: return any
             runCatching { wait.click() }; any = true; Thread.sleep(1_000)
@@ -161,9 +167,14 @@ object H {
     /** Bottom-bar tab: the lowest element on screen that carries the label. */
     fun tab(label: String) {
         if (!device.wait(Until.hasObject(By.textContains(label)), 5_000) && dismissSystemAnr()) device.wait(Until.hasObject(By.textContains(label)), 5_000)
-        val all = device.findObjects(By.textContains(label))
-        val t = all.maxByOrNull { it.visibleBounds.centerY() } ?: throw AssertionError("No tab $label")
-        t.click(); device.waitForIdle(2_000)
+        for (attempt in 1..8) {
+            val b = device.findObjects(By.textContains(label))
+                .mapNotNull { runCatching { it.visibleBounds }.getOrNull() }
+                .maxByOrNull { it.centerY() }
+            if (b != null) { device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return }
+            Thread.sleep(150L * attempt)
+        }
+        throw AssertionError("No tab $label")
     }
 
     /** Taps a toggle row (its title) and waits until [check] says the app's data changed. */
@@ -175,6 +186,13 @@ object H {
     fun dump(name: String) {
         runCatching { device.takeScreenshot(File(outDir, "$name.png")) }
         runCatching { device.dumpWindowHierarchy(File(outDir, "$name.xml")) }
+        // The saved files are not always reachable afterwards, so also say in the log what was on screen.
+        runCatching {
+            val seen = device.findObjects(By.text(Pattern.compile("(?s).+"))).mapNotNull { o ->
+                runCatching { "${o.applicationPackage}: ${o.text.take(40)}" }.getOrNull()
+            }.distinct().take(25)
+            log("on screen at $name: " + seen.joinToString(" | ").ifEmpty { "(no text)" })
+        }
     }
 
     /** Answers the system dialogs a person sees on first run: notifications permission and VPN consent. */

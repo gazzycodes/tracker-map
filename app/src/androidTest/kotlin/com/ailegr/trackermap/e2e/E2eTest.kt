@@ -143,7 +143,9 @@ class E2eTest {
         if (hasWifi) setWifi(false)
         assumeTrue("emulator has no mobile data network", H.net() == NetType.MOBILE)
         val m0 = graph.live.snapshot.value.today.mobileBytes
-        val r = traffic(listOf(download))
+        var r = traffic(listOf(download))
+        // Right after Wi-Fi goes off the mobile network can still be settling; a person would try again.
+        if (r.ok.isEmpty()) { Thread.sleep(5_000); r = traffic(listOf(download)) }
         assertTrue("download failed on mobile data: ${r.failed}", r.ok.isNotEmpty())
         waitUntil("mobile data counted (was $m0)", 15_000) { graph.live.snapshot.value.today.mobileBytes > m0 + 300_000 }
         if (hasWifi) {
