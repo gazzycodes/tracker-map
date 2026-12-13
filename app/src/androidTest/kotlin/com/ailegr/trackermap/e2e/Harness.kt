@@ -64,7 +64,7 @@ object H {
         val i = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (app != null) i.putExtra(MainActivity.EXTRA_APP, app)
         ctx.startActivity(i)
-        device.wait(Until.hasObject(By.pkg(pkg).depth(0)), 10_000)
+        if (!device.wait(Until.hasObject(By.pkg(pkg).depth(0)), 10_000) && dismissSystemAnr()) device.wait(Until.hasObject(By.pkg(pkg).depth(0)), 10_000)
     }
 
     fun has(sel: BySelector) = device.hasObject(sel)
@@ -74,9 +74,10 @@ object H {
         // Section labels are drawn in capitals, so match the words whatever their case.
         val sel = By.text(Pattern.compile("(?is).*" + Pattern.quote(text) + ".*"))
         device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
+        if (dismissSystemAnr()) device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
         if (scroll) repeat(12) {
             swipeUp()
-            if (device.wait(Until.hasObject(sel), 1_000)) return settled(sel)
+            if (device.wait(Until.hasObject(sel), 1_000)) runCatching { settled(sel) }.getOrNull()?.let { return it }
         }
         dump("missing-" + text.take(20).replace(Regex("[^A-Za-z0-9]"), "_"))
         throw AssertionError("Text not on screen: \"$text\"")
@@ -123,9 +124,23 @@ object H {
         device.swipe(w / 2, (h * 0.25).toInt(), w / 2, (h * 0.80).toInt(), 10)
     }
 
+    /**
+     * The CI emulators are slow and Android sometimes shows "<some system app> isn't responding" over
+     * everything (not our app). A person would press Wait; so do we. Returns true if one was dismissed.
+     */
+    fun dismissSystemAnr(): Boolean {
+        var any = false
+        repeat(3) {
+            if (!device.hasObject(By.textContains("isn't responding"))) return any
+            val wait = device.findObject(By.text(Pattern.compile("(?i)wait"))) ?: return any
+            runCatching { wait.click() }; any = true; Thread.sleep(1_000)
+        }
+        return any
+    }
+
     /** Bottom-bar tab: the lowest element on screen that carries the label. */
     fun tab(label: String) {
-        device.wait(Until.hasObject(By.textContains(label)), 5_000)
+        if (!device.wait(Until.hasObject(By.textContains(label)), 5_000) && dismissSystemAnr()) device.wait(Until.hasObject(By.textContains(label)), 5_000)
         val all = device.findObjects(By.textContains(label))
         val t = all.maxByOrNull { it.visibleBounds.centerY() } ?: throw AssertionError("No tab $label")
         t.click(); device.waitForIdle(2_000)
