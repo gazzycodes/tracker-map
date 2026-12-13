@@ -116,9 +116,11 @@ class E2eTest {
         val since = System.currentTimeMillis()
         val r = traffic(listOf(google, facebook, plainHttp, cloudflare), dns = listOf("app-measurement.com"))
         assertTrue("helper app could not reach the internet through the VPN: ${r.failed}", r.ok.size >= 3)
-        val fs = waitForFlows(since, "flows for google, facebook and example.com") { fs ->
+        // Byte counts are saved a little after the connection closes, so wait for them too.
+        val fs = waitForFlows(since, "flows for google, facebook and example.com, with google's bytes counted", timeoutMs = 40_000) { fs ->
             val hosts = fs.mapNotNull { it.host }.toSet()
-            "www.google.com" in hosts && "graph.facebook.com" in hosts && "example.com" in hosts
+            "www.google.com" in hosts && "graph.facebook.com" in hosts && "example.com" in hosts &&
+                fs.any { it.host == "www.google.com" && it.bytesDown > 0 }
         }
         val g = fs.first { it.host == "www.google.com" }
         assertEquals("Google", g.owner)

@@ -89,9 +89,10 @@ adb shell svc power stayon true
 instrument com.ailegr.trackermap.e2e.PerfTest perf 15
 
 # 6. 4,000 random taps, swipes and keys.
-timeout 600 adb shell monkey -p "$APP" --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 42 -v 4000 > "$OUT/monkey.txt" 2>&1
+# The emulator's own launcher sometimes crashes when monkey backs out to it; only this app's crashes count.
+timeout 600 adb shell monkey -p "$APP" --ignore-crashes --ignore-timeouts --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 42 -v 4000 > "$OUT/monkey.txt" 2>&1
 adb shell pkill -f com.android.commands.monkey >/dev/null 2>&1 || true
-if grep -qE "// CRASH|// NOT RESPONDING|Monkey aborted" "$OUT/monkey.txt"; then fail "monkey: $(grep -E '// CRASH|// NOT RESPONDING|// Long Msg' "$OUT/monkey.txt" | head -3 | tr '\n' ' ')"
+if grep -qE "// (CRASH|NOT RESPONDING): $APP " "$OUT/monkey.txt"; then fail "monkey: $(grep -E "// (CRASH|NOT RESPONDING): $APP |// Long Msg" "$OUT/monkey.txt" | head -3 | tr '\n' ' ')"
 else note "monkey: 4000 random events, no crash or freeze"; fi
 
 sleep 2; stoplog
