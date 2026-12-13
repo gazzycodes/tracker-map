@@ -151,15 +151,18 @@ object H {
      */
     fun dismissSystemAnr(): Boolean {
         var any = false
-        repeat(3) {
-            if (device.hasObject(By.textContains("keeps stopping")) || device.hasObject(By.textContains("has stopped"))) {
-                // Another app crashed in the background (the emulator's launcher does this); close its notice.
-                val close = device.findObject(By.text(Pattern.compile("(?i)close app|ok"))) ?: return any
-                runCatching { close.click() }; any = true; Thread.sleep(1_000); return@repeat
-            }
-            if (!device.hasObject(By.textContains("isn't responding"))) return any
-            val wait = device.findObject(By.text(Pattern.compile("(?i)wait"))) ?: return any
-            runCatching { wait.click() }; any = true; Thread.sleep(1_000)
+        // Android writes these with a curly apostrophe on some versions, so match any character there.
+        val stopped = By.text(Pattern.compile("(?is).*(keeps stopping|has stopped).*"))
+        val notResponding = By.text(Pattern.compile("(?is).*isn.t responding.*"))
+        repeat(4) {
+            val crash = device.findObject(stopped)
+            val anr = if (crash == null) device.findObject(notResponding) else null
+            val notice = crash ?: anr ?: return any
+            val aboutUs = runCatching { notice.text.contains("Tracker Map") }.getOrDefault(false)
+            // Another app's notice (the emulator's launcher, usually): close that app. Ours: press Wait, as a person would.
+            val button = if (crash != null) "(?i)close app|ok" else if (aboutUs) "(?i)wait" else "(?i)close app"
+            val b = device.findObject(By.text(Pattern.compile(button))) ?: return any
+            runCatching { b.click() }; any = true; Thread.sleep(1_500)
         }
         return any
     }

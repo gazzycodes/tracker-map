@@ -43,6 +43,10 @@ adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
 adb shell settings put system screen_off_timeout 1800000
+# The emulator's own launcher sometimes stops responding on these slow machines and its notice covers
+# every screen. Hide crash and not-responding notices; this app's own crashes and freezes are still
+# caught from the log at the end.
+adb shell settings put global hide_error_dialogs 1
 adb shell svc power stayon true
 adb shell svc data enable
 
