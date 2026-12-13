@@ -23,6 +23,15 @@ jobs:
       matrix:
         api: [29, 33, 34, 35]
     steps:
+      - name: Free disk space for the emulator
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /usr/share/swift \
+            /usr/local/lib/node_modules /opt/hostedtoolcache/CodeQL /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy \
+            /usr/local/share/powershell /usr/local/share/chromium /usr/local/lib/android/sdk/ndk || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4

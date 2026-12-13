@@ -24,11 +24,18 @@ boot_wait() {
   for _ in $(seq 1 180); do [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2; done
   adb shell input keyevent 82 >/dev/null 2>&1; adb shell wm dismiss-keyguard >/dev/null 2>&1
 }
-instrument() { # $1 class, $2 name
-  adb shell am instrument -w -r -e class "$1" "$RUNNER" > "$OUT/$2.txt" 2>&1
+instrument() { # $1 class, $2 name, $3 minutes allowed (default 40)
+  timeout "$(( ${3:-40} * 60 ))" adb shell am instrument -w -r -e class "$1" "$RUNNER" > "$OUT/$2.txt" 2>&1 \
+    || echo "INSTRUMENTATION_RESULT: timed out or adb failed (exit $?)" >> "$OUT/$2.txt"
   grep -E "^INSTRUMENTATION_STATUS: (test|stack)=|INSTRUMENTATION_STATUS_CODE: -2|^OK \(|^FAILURES|Tests run" "$OUT/$2.txt" | head -200 > "$OUT/$2-short.txt"
   if grep -q "^OK (" "$OUT/$2.txt"; then note "$2 passed: $(grep '^OK (' "$OUT/$2.txt")"
-  else fail "$2: $(grep -E 'Tests run|INSTRUMENTATION_RESULT|shortMsg' "$OUT/$2.txt" | head -3 | tr '\n' ' ')"; fi
+  else
+    fail "$2: $(grep -E 'Tests run|INSTRUMENTATION_RESULT|shortMsg' "$OUT/$2.txt" | head -3 | tr '\n' ' ')"
+    # Artifacts can be hard to reach, so the failing tests and the first lines of each stack go in the log too.
+    echo "::group::$2 failures"
+    awk '/^INSTRUMENTATION_STATUS: test=/{t=$0} /^INSTRUMENTATION_STATUS: stack=/{print t; n=8} n>0{print; n--}' "$OUT/$2.txt" | head -400
+    echo "::endgroup::"
+  fi
 }
 
 adb logcat -c; startlog
@@ -69,10 +76,11 @@ if wait_vpn 150; then note "monitoring came back after a reboot"; else fail "mon
 adb shell svc power stayon true
 
 # 5. A week of heavy use (300k connections): screens and analysis still fast.
-instrument com.ailegr.trackermap.e2e.PerfTest perf
+instrument com.ailegr.trackermap.e2e.PerfTest perf 15
 
 # 6. 4,000 random taps, swipes and keys.
-adb shell monkey -p "$APP" --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 42 -v 4000 > "$OUT/monkey.txt" 2>&1
+timeout 600 adb shell monkey -p "$APP" --pct-syskeys 0 --pct-appswitch 5 --throttle 40 -s 42 -v 4000 > "$OUT/monkey.txt" 2>&1
+adb shell pkill -f com.android.commands.monkey >/dev/null 2>&1 || true
 if grep -qE "// CRASH|// NOT RESPONDING|Monkey aborted" "$OUT/monkey.txt"; then fail "monkey: $(grep -E '// CRASH|// NOT RESPONDING|// Long Msg' "$OUT/monkey.txt" | head -3 | tr '\n' ' ')"
 else note "monkey: 4000 random events, no crash or freeze"; fi
 
@@ -80,6 +88,7 @@ sleep 2; stoplog
 # Any crash or freeze of the app at any point counts, even if a test did not notice.
 if grep -E "FATAL EXCEPTION|ANR in $APP" -A3 "$OUT/logcat.txt" | grep -q "$APP"; then
   grep -E "FATAL EXCEPTION|ANR in" -A12 "$OUT/logcat.txt" > "$OUT/crashes.txt"
+  head -120 "$OUT/crashes.txt"
   fail "app crash or freeze in logcat (see crashes.txt)"
 else note "no crash or freeze of the app in logcat"; fi
 
