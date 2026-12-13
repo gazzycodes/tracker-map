@@ -360,7 +360,7 @@ class E2eTest {
             }
         }
         if (off == null) { H.dump("notification-shade"); throw AssertionError("No \"Turn off\" button on the status notification") }
-        off.click()
+        H.click(By.text(Pattern.compile("(?i)turn off"))) // the notification redraws its numbers; tap by position
         waitUntil("off from the notification", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
         sh("cmd statusbar collapse")
         // And on again with the power button in the app.
