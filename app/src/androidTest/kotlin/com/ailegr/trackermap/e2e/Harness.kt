@@ -71,14 +71,31 @@ object H {
 
     /** Finds on-screen text (Compose merges a row's texts, so this matches by "contains"), scrolling down if needed. */
     fun find(text: String, timeoutMs: Long = 8_000, scroll: Boolean = true): UiObject2 {
-        val sel = By.textContains(text)
+        // Section labels are drawn in capitals, so match the words whatever their case.
+        val sel = By.text(Pattern.compile("(?is).*" + Pattern.quote(text) + ".*"))
         device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
         if (scroll) repeat(12) {
             swipeUp()
-            device.wait(Until.findObject(sel), 1_000)?.let { return it }
+            if (device.wait(Until.hasObject(sel), 1_000)) return settled(sel)
         }
         dump("missing-" + text.take(20).replace(Regex("[^A-Za-z0-9]"), "_"))
         throw AssertionError("Text not on screen: \"$text\"")
+    }
+
+    /**
+     * After a swipe the list is still gliding, and a tap on a gliding list only stops it, as on a real phone.
+     * Let it come to rest, and keep the target clear of the bottom tab bar, before handing it back.
+     */
+    private fun settled(sel: androidx.test.uiautomator.BySelector): UiObject2 {
+        Thread.sleep(700); device.waitForIdle(2_000)
+        var o = device.findObject(sel) ?: throw AssertionError("Text left the screen: $sel")
+        if (o.visibleBounds.centerY() > device.displayHeight * 0.75) {
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.60).toInt(), w / 2, (h * 0.40).toInt(), 30)
+            Thread.sleep(700); device.waitForIdle(2_000)
+            o = device.findObject(sel) ?: o
+        }
+        return o
     }
 
     fun tap(text: String, timeoutMs: Long = 8_000) { find(text, timeoutMs).click(); device.waitForIdle(2_000) }

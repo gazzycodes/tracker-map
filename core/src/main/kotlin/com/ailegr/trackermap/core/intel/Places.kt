@@ -37,7 +37,7 @@ class LandDots(val lat: FloatArray, val lon: FloatArray) {
     companion object {
         val EMPTY = LandDots(FloatArray(0), FloatArray(0))
         fun load(buf: ByteBuffer): LandDots {
-            val m = ByteArray(4); buf.get(0, m)
+            val m = ByteArray(4); for (i in m.indices) m[i] = buf.get(i) // bulk get(Int, ByteArray) needs Android 15
             require(String(m, Charsets.US_ASCII) == "TMLD") { "not a land dots file" }
             val n = buf.getInt(4)
             val lat = FloatArray(n); val lon = FloatArray(n)

@@ -46,7 +46,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramSocket
 import java.net.Socket
@@ -192,7 +191,8 @@ class TrackerVpnService : VpnService() {
         engine = eng
         if (prefs.capturePcap) pcap = PcapCapture.start(this).also { eng.tap = it }
         eng.start()
-        thread(name = "tun-reader", isDaemon = true) { eng.pumpTun(FileInputStream(pfd.fileDescriptor)) }
+        readerRunning = true
+        reader = thread(name = "tun-reader", isDaemon = true) { readTun(pfd, eng) }
 
         val pf = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REPLACED)
@@ -218,6 +218,7 @@ class TrackerVpnService : VpnService() {
             while (isActive) { runCatching { graph.analyzer.run(full = false) }; delay(10 * 60_000L) }
         }
         jobs += scope.launch {
+            delay(3_000) // today's totals load from history first; "0 connections" right after a restart misleads
             while (isActive) {
                 val t = graph.live.snapshot.value.today
                 val text = "${t.connections} connections · ${t.trackers} to trackers · ${Format.bytes(t.bytes)}"
@@ -239,6 +240,37 @@ class TrackerVpnService : VpnService() {
             graph.settings.prefs.collectLatest { p ->
                 if (p.desktopServer && lan == null) lan = LanServer(graph).also { it.start() }
                 if (!p.desktopServer) { lan?.stop(); lan = null }
+            }
+        }
+    }
+
+    @Volatile private var readerRunning = false
+    private var reader: Thread? = null
+
+    /**
+     * Reads packets from the tunnel. It waits with poll() and a short timeout instead of a plain blocking
+     * read: a thread stuck in read() keeps the old tunnel alive after it is closed, and on some Android
+     * versions the next tunnel then gets no traffic (turning monitoring off and on again broke the internet).
+     */
+    private fun readTun(pfd: ParcelFileDescriptor, eng: Engine) {
+        val tunFd = pfd.fileDescriptor
+        val buf = ByteArray(MTU + 100)
+        val pfds = arrayOf(android.system.StructPollfd().apply { fd = tunFd; events = android.system.OsConstants.POLLIN.toShort() })
+        while (readerRunning) {
+            try {
+                pfds[0].revents = 0
+                if (android.system.Os.poll(pfds, 500) <= 0) continue
+                val ev = pfds[0].revents.toInt()
+                if (ev and (android.system.OsConstants.POLLERR or android.system.OsConstants.POLLHUP or android.system.OsConstants.POLLNVAL) != 0) break
+                val n = android.system.Os.read(tunFd, buf, 0, buf.size)
+                if (n > 0) eng.submit(buf, n)
+            } catch (e: android.system.ErrnoException) {
+                if (e.errno == android.system.OsConstants.EINTR || e.errno == android.system.OsConstants.EAGAIN) continue
+                android.util.Log.w("TrackerMap", "tunnel read stopped", e)
+                break
+            } catch (e: Exception) {
+                android.util.Log.w("TrackerMap", "tunnel read stopped", e)
+                break
             }
         }
     }
@@ -297,6 +329,9 @@ class TrackerVpnService : VpnService() {
         if (watching) { watching = false; event(DeviceEventKind.WATCH_STOP) }
         jobs.forEach { it.cancel() }; jobs.clear()
         runCatching { unregisterReceiver(packageReceiver) }
+        // Stop reading before the tunnel is closed, so nothing holds the old tunnel open.
+        readerRunning = false
+        reader?.let { t -> runCatching { t.join(2_000) } }; reader = null
         engine?.stop(); engine = null
         recorder?.let { r -> runCatching { r.flush(System.currentTimeMillis()) } }
         recorder = null

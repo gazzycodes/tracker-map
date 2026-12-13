@@ -56,14 +56,18 @@ note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $A
 # 1. A person using every feature.
 instrument com.ailegr.trackermap.e2e.E2eTest e2e
 
-# 2. After the test run the system kills the app's process. Monitoring must come back by itself.
+# 2. When the test run ends Android force-stops the app (the same as Settings > Force stop), which also ends its VPN.
+#    Nothing may restart a force-stopped app, so the check is what a person does: open the app, and monitoring
+#    must turn itself back on without asking again.
 app_running() { [ -n "$(adb shell pidof "$APP" | tr -d '\r')" ]; }
 wait_app_and_vpn() { # $1 seconds: the app's process is alive again and the tunnel is up
   for _ in $(seq 1 "$1"); do app_running && vpn_up && return 0; sleep 1; done; return 1
 }
 sleep 3
-if wait_app_and_vpn 150; then note "monitoring came back after the test process ended"
-else fail "monitoring did not come back after the app process ended (process running: $(app_running && echo yes || echo no), tunnel: $(vpn_up && echo up || echo down))"; fi
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP/com.ailegr.trackermap.MainActivity" >/dev/null
+if wait_app_and_vpn 60; then note "opening the app after a force stop turned monitoring back on"
+else fail "opening the app after a force stop did not turn monitoring back on (process running: $(app_running && echo yes || echo no), tunnel: $(vpn_up && echo up || echo down))"; fi
+adb shell input keyevent KEYCODE_HOME
 
 # 3. The phone kills the app for memory (kill -9).
 PID=$(adb shell pidof "$APP" | tr -d '\r')

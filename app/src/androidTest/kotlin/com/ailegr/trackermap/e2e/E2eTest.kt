@@ -257,16 +257,25 @@ class E2eTest {
         // "Quarantine new apps": a freshly installed app stays offline.
         H.launch(); tab("More"); tab("More"); tap("Settings")
         H.toggle("Quarantine new apps", "setting on") { graph.settings.now.quarantineNewApps }
-        assertTrue(sh("pm uninstall $TT").contains("Success"))
-        Thread.sleep(2_000)
-        assertTrue(sh("pm install -t /data/local/tmp/tt.apk").contains("Success"))
-        waitUntil("new app quarantined", 30_000) { TT in graph.db.quarantined() }
-        assertTrue("monitoring stopped after an install", H.vpnOn)
-        expectBlocked("new app in quarantine")
-        openDetail()
-        H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
-        graph.settings.update { it.copy(quarantineNewApps = false) }
-        expectAllowed("reinstalled app let out (new uid)")
+        try {
+            assertTrue(sh("pm uninstall $TT").contains("Success"))
+            Thread.sleep(2_000)
+            assertTrue(sh("pm install -t /data/local/tmp/tt.apk").contains("Success"))
+            waitUntil("new app quarantined", 30_000) { TT in graph.db.quarantined() }
+            assertTrue("monitoring stopped after an install", H.vpnOn)
+            expectBlocked("new app in quarantine")
+            openDetail()
+            H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
+            expectAllowed("reinstalled app let out (new uid)")
+        } finally {
+            // Whatever happened above, the helper app must not stay offline for the tests after this one.
+            graph.settings.update { it.copy(quarantineNewApps = false) }
+            if (TT in graph.db.quarantined()) {
+                graph.db.setQuarantine(TT, false, System.currentTimeMillis())
+                graph.notifyRulesChanged()
+                Thread.sleep(1_500)
+            }
+        }
     }
 
     @Test fun t12_spywareScan() {
@@ -330,6 +339,12 @@ class E2eTest {
             repeat(6) { if (arrow == null && row != null) { arrow = row!!.findObject(By.res("android:id/expand_button")); row = row!!.parent } }
             if (arrow != null) arrow!!.click() else title?.swipe(Direction.DOWN, 0.8f)
             off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
+            // Grouped with another of our notifications: open each collapsed one, as a person would.
+            if (off == null) for (e in H.device.findObjects(By.desc(Pattern.compile("(?i)expand")))) {
+                runCatching { e.click() }
+                off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 2_000)
+                if (off != null) break
+            }
         }
         if (off == null) { H.dump("notification-shade"); throw AssertionError("No \"Turn off\" button on the status notification") }
         off.click()

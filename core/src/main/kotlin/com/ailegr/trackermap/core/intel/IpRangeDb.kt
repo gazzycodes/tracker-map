@@ -53,7 +53,7 @@ class IpRangeTable private constructor(
         /** Reads a table; [magic] is e.g. "TMG4" (geo) or "TMA6" (ASN). */
         fun open(buf: ByteBuffer, magic: String): IpRangeTable {
             val m = ByteArray(4)
-            buf.get(0, m)
+            for (i in m.indices) m[i] = buf.get(i) // absolute bulk get(Int, ByteArray) needs Android 15
             require(String(m, Charsets.US_ASCII) == magic) { "not a $magic file" }
             val count = buf.getInt(4)
             val v6 = magic[3] == '6'
