@@ -47,6 +47,16 @@ import java.util.regex.Pattern
 class E2eTest {
     @get:Rule val capture = FailureCapture()
 
+    /** Each test starts with the helper app free to go online, so one failure can't take the rest down with it. */
+    @org.junit.Before fun freeTheHelperApp() {
+        var changed = false
+        for (r in graph.db.rules()) if ((r.target as? Target.App)?.packageName == TT || r.forApp == TT) { graph.db.deleteRule(r.id); changed = true }
+        if (TT in graph.db.quarantined()) { graph.db.setQuarantine(TT, false, System.currentTimeMillis()); changed = true }
+        graph.db.setBudget(TT, null)
+        if (graph.settings.now.quarantineNewApps) graph.settings.update { it.copy(quarantineNewApps = false) }
+        graph.notifyRulesChanged(); Thread.sleep(if (changed) 1_000 else 200)
+    }
+
     private val google = "https://www.google.com/generate_204"
     private val facebook = "https://graph.facebook.com/"
     private val plainHttp = "http://example.com/"
@@ -56,7 +66,8 @@ class E2eTest {
 
     private fun openDetail() {
         H.launch(app = TT)
-        // The detail page opens at the top; on a small screen the section is below the fold, as for a person.
+        H.scrollToTop() // the same app's page keeps where it was left, as on a phone
+        // On a small screen the section is below the fold, as for a person.
         find("Who it talks to", 10_000, scroll = true)
     }
 
@@ -330,6 +341,9 @@ class E2eTest {
 
     @Test fun t16_turnOffFromTheNotification() {
         H.ensureOn()
+        // Earlier tests leave alerts that push the status notification below the fold; clear them as a person would.
+        val nm = H.ctx.getSystemService(NotificationManager::class.java)
+        nm.activeNotifications.filter { it.id != Notifier.STATUS_ID }.forEach { nm.cancel(it.tag, it.id) }
         H.device.openNotification()
         var off = H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 4_000)
         if (off == null) {

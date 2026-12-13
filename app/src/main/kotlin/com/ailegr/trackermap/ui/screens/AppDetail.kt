@@ -56,7 +56,8 @@ import kotlin.math.sin
 
 /** One app: who it talks to (as a web), its versions, and the controls to rein it in. */
 @Composable
-fun AppDetailScreen(d: AppDetailState, actions: UiActions, contentPadding: PaddingValues) {
+fun AppDetailScreen(d: AppDetailState, actions: UiActions, contentPadding: PaddingValues) = androidx.compose.runtime.key(d.pkg) {
+    // Keyed by app: opening another app's page starts at its top, not where the last one was left.
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { Header(d, actions) }
         item { Summary(d) }

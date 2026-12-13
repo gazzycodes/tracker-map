@@ -87,9 +87,16 @@ object H {
      * Let it come to rest, and keep the target clear of the bottom tab bar, before handing it back.
      */
     private fun settled(sel: androidx.test.uiautomator.BySelector): UiObject2 {
+        val first = device.findObject(sel)
         Thread.sleep(700); device.waitForIdle(2_000)
-        var o = device.findObject(sel) ?: throw AssertionError("Text left the screen: $sel")
-        if (o.visibleBounds.centerY() > device.displayHeight * 0.75) {
+        var o = device.findObject(sel)
+        if (o == null) { // it glided past the edge: bring it back a little
+            val w = device.displayWidth; val h = device.displayHeight
+            device.swipe(w / 2, (h * 0.40).toInt(), w / 2, (h * 0.60).toInt(), 30)
+            Thread.sleep(700); device.waitForIdle(2_000)
+            o = device.findObject(sel) ?: first ?: throw AssertionError("Text left the screen: $sel")
+        }
+        if (runCatching { o.visibleBounds.centerY() }.getOrDefault(0) > device.displayHeight * 0.75) {
             val w = device.displayWidth; val h = device.displayHeight
             device.swipe(w / 2, (h * 0.60).toInt(), w / 2, (h * 0.40).toInt(), 30)
             Thread.sleep(700); device.waitForIdle(2_000)
