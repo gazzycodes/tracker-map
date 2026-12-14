@@ -517,7 +517,8 @@ class E2eTest {
                 "Test", null, null, false, 1_000_000_000, 1_000_000_000, true, NetType.MOBILE, false)), listOf(null))
             H.launch(); tab("More"); tab("More"); tap("Settings")
             find("A monthly limit")
-            find("$10.00", 10_000) // 100 dollars for 10 GB
+            find("So 1 GB costs you", 10_000)
+            find("$10", 10_000) // 100 dollars for 10 GB
             H.launch(); tab("Pulse")
             find("Mobile data this month", 15_000)
             // The ring counts yesterday's 2 GB because it's inside this month's allowance.
