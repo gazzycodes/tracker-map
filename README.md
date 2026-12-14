@@ -1,85 +1,117 @@
 # Tracker Map
 
-See which servers, companies and countries every app on your phone talks to, live, without root.
+See which servers, companies and countries every app on your Android phone talks to, live, without root.
+Get told when an update adds trackers, see what ran at night, and know what your mobile data costs.
 
-Tracker Map runs a local VPN on the phone. Traffic never leaves the device through us: the VPN only
-looks at each connection (which app, which server name, how many bytes), then passes it on. Everything
-it learns stays in a database on the phone.
+Tracker Map runs a local VPN on the phone. Your traffic never goes to a server of ours: the VPN only looks
+at each connection (which app, which server name, how many bytes) and passes it on. Everything it learns
+stays in a database on the phone.
 
-![Pulse](docs/screenshots/01-pulse.png)
+| Pulse | App page | Night | Alerts |
+| --- | --- | --- | --- |
+| ![Pulse](docs/screenshots/01-pulse.png) | ![App page](docs/screenshots/03-app-detail.png) | ![Night](docs/screenshots/04-night.png) | ![Alerts](docs/screenshots/05-alerts.png) |
+
+More screenshots are in [docs/screenshots](docs/screenshots). They are drawn from the real app screens
+with made-up data, so they can trail the newest build a little.
+
+## Install
+
+Android 10 or newer.
+
+1. On your phone, open the [Releases page](https://github.com/gazzycodes/tracker-map/releases) and tap the
+   newest build's `TrackerMap-N.apk` to download it.
+2. Open the download. Android asks once to allow installs from your browser: tap **Settings**, turn on
+   **Allow from this source**, go back and tap **Install**. This is the "unknown sources" setting that every app
+   from outside the Play Store needs.
+3. If Play Protect warns about an unknown app, tap **More details > Install anyway**.
+4. Open Tracker Map. Three short screens explain what it records, then Android asks to allow a VPN connection.
+5. A quick setup follows: your phone company and whether your plan has unlimited 5G, your data plan, and
+   keeping the app running in the background. Every step can be skipped and run again from Settings.
+
+New builds install over the old one as updates, and your history and blocks stay.
 
 ## What it does
 
 | Screen | What you get |
 | --- | --- |
-| **Pulse** | A globe with live arcs to every country your phone is talking to, today's mobile data and its cost in rupees, connections, tracker share, companies, countries, phone privacy score. |
-| **Apps** | Every app ranked by data, trackers, screen-off upload or score, with a 24-hour sparkline and tags for "changed in last update", "blocked", "quarantined". |
-| **App detail** | Who the app talks to (a company web), each company with Block / Unblock, servers, versions with what each update added, permissions, per-app controls (block on mobile data, block with the screen off, daily data budget). |
-| **Night** | A 24-hour dial of last night: what ran with the screen off and which apps were busy in your quiet hours. |
-| **Alerts** | New trackers after an app update, uploads to unknown servers, screen-off bursts, data budget breaches, possible stalkerware. Each alert has one-tap actions. |
-| **Spyware scan** | Checks installed apps against known stalkerware (package names, signing certificates, network indicators) plus behaviour: hidden icon, accessibility or notification access, screen-off uploads. |
-| **Daily receipt** | A shareable card of yesterday: connections, trackers, companies, countries, night activity, data cost. |
-| **Settings** | Data plan (₹ price, GB/day, days), blocking options, notifications, desktop view, community scores, CSV and PCAP export. |
+| **Pulse** | A globe with live arcs to every country your phone talks to, today's mobile data and what it cost, connections, tracker share, companies and a phone privacy score. |
+| **Apps** | Every app ranked by data, trackers, screen-off upload or score, with a 24-hour sparkline. |
+| **App page** | Who the app talks to, company by company, with Block and Unblock for each; its servers; what each update added; and its own controls: block always, on mobile data or with the screen off, quarantine, a daily data limit, and mute its alerts. |
+| **Night** | A 24-hour dial of last night: what ran with the screen off, and which apps were busy in your quiet hours. |
+| **Alerts** | New trackers after an app update, uploads to unknown servers, screen-off bursts, data limits passed, possible spyware. Ignore one and you can Undo, or bring it back later from the Ignored list. |
+| **Spyware scan** | Checks apps against known stalkerware and also looks at behaviour: hidden icon, accessibility or notification access, uploads with the screen off. |
+| **Receipt** | Your phone's day on one shareable card, plus a summary of the last 7 days. |
+| **Search** | Find any app, company or server anywhere in your history. |
+| **Settings** | Your data plan, blocking, notifications, keep running in the background, desktop view, and export and import of your blocks and settings. |
 
-Things most tracker apps don't do: alerts when an **update** adds trackers, a **night timeline**,
-**data cost in rupees**, a **spyware scan** that also looks at behaviour, **quarantine** for newly
-installed apps (no network until you allow it), **check before install** (share a Play Store link to
-the app), a **desktop view** on your laptop over Wi-Fi, and optional **community scores** per app version.
+### Your data plan, anywhere
 
-All screenshots are in [docs/screenshots](docs/screenshots). They are rendered from the real Compose UI
-with made-up data.
+Pick **Per day** (like a 2 GB a day pack), **Per month** (with the day it starts again) or **Unlimited**, in
+your own currency. Turn on **My plan has unlimited 5G** and data used on 5G is shown on its own and left out of
+your limit and cost (this needs phone access, only to tell 5G from 4G). Wi-Fi, hotspots and roaming are always
+counted apart.
+
+## How it compares
+
+These are good apps, and several are older and more mature than Tracker Map. This is what each one focuses on
+and what Tracker Map adds.
+
+| App | What it's best at | What Tracker Map adds |
+| --- | --- | --- |
+| [TrackerControl](https://github.com/TrackerControl/tracker-control-android) | Blocking tracker companies per app, with an open tracker list | Alerts when an update adds trackers, the night view, data cost, the spyware scan |
+| [NetGuard](https://github.com/M66B/NetGuard) | A simple no-root firewall per app, on Wi-Fi or mobile data | Company and country view of every connection, update alerts, night view |
+| [RethinkDNS](https://github.com/celzero/rethink-app) | Firewall plus DNS blocklists and proxies | Update alerts, night view, data cost per plan, spyware scan |
+| DuckDuckGo App Tracking Protection | One switch that blocks trackers in other apps | Choosing what to block per app and per company, and seeing every server, not only trackers |
+| [PCAPdroid](https://github.com/emanuele-f/PCAPdroid) | Capturing and inspecting traffic, PCAP export | A plain-language view for non-experts: owners, countries, scores, alerts (PCAP export is here too) |
+| [Exodus Privacy](https://exodus-privacy.eu.org) | Listing tracker libraries inside an app before you install it | What an app actually does on the network once installed, and how that changes with each update |
+
+Things we haven't seen together in one app: alerts when an **update adds trackers**, a **night timeline**,
+**data cost on your own plan**, a **spyware scan that looks at behaviour**, **quarantine** for newly installed
+apps, **check before install** (share a Play Store link to the app), a **desktop view** over Wi-Fi, and a
+shareable **daily receipt**.
+
+## Help test it
+
+1. Install the newest build as above and leave monitoring on for a day and a night.
+2. Things worth trying:
+   - Open apps you use every day, then look at their page: which companies and countries show up?
+   - Turn on **Block known trackers** in Settings for a day and note any app that stops working.
+   - Block one company on an app's page and check the app still does what you need.
+   - Quarantine a new app before you open it.
+   - Switch between Wi-Fi and mobile data, and turn Private DNS on and off.
+   - The next morning, open **Night** to see what ran while you slept.
+3. Tell us what broke or felt confusing in [Issues](https://github.com/gazzycodes/tracker-map/issues). Your phone
+   model, Android version and a screenshot help a lot. Leave out anything private that shows on screen.
+
+Tips:
+- **Battery**: Settings in the app shows whether Android may stop Tracker Map to save battery. On Motorola,
+  Xiaomi, Samsung and OnePlus phones also set the app's Battery to **Unrestricted**.
+- **Private DNS** works alongside Tracker Map. Your Private DNS server shows up as "Your Private DNS".
+- Only one VPN can run at a time on Android. If you turn on another VPN, Tracker Map pauses.
+- **Always-on VPN**: Settings > Network & internet > VPN > Tracker Map > gear icon > Always-on VPN.
 
 ## Two builds
 
 | Build | Where it goes | Blocking |
 | --- | --- | --- |
-| `foss` | GitHub / F-Droid / sideload | Everything, including blocking tracker companies inside an app |
-| `play` | Google Play | Monitoring plus whole-app blocking only, because Play does not allow apps that block other apps' ads |
+| `foss` | GitHub releases, sideload | Everything, including blocking tracker companies inside an app |
+| `play` | Google Play (later) | Monitoring plus whole-app blocking only, because Play doesn't allow apps that block other apps' ads |
 
 The difference lives in `app/src/foss` and `app/src/play` (`StoreConfig`).
 
-## Install without a computer (cloud build)
+## Build it yourself
 
-Every push to `main` builds the debug APK on GitHub Actions and attaches it to a release
-(`.github/workflows/build-apk.yml`). To rebuild by hand: Actions tab > Build APK > Run workflow.
+Every push to `main` builds the APK on GitHub Actions and publishes it as a release
+(`.github/workflows/build-apk.yml`). Emulator tests on Android 10, 13, 14 and 15 run by hand before a release
+(`.github/workflows/e2e.yml`), and every other branch gets a quick compile check.
 
-On the phone:
-1. Open the repo's **Releases** page in Chrome, signed in to GitHub (the repo is private), or in the GitHub app.
-2. Open the newest build and tap the `.apk` file to download it.
-3. Open the download. Android asks to allow installs from Chrome once: tap **Settings**, turn on
-   **Allow from this source**, go back, tap **Install**.
-4. If Play Protect warns about an unknown app, tap **More details > Install anyway**. It does this for any app not from the Play Store.
-
-Later builds install over the old one as updates, because the build keeps the same signing key in the
-Actions cache. If no build runs for 7 days, GitHub drops that cache; the next build then has a new key,
-and the old app has to be uninstalled once first.
-
-## Build and run on your phone (with Android Studio) (Moto Edge 50 Fusion, Android 14)
-
-1. Install [Android Studio](https://developer.android.com/studio) (Ladybug or newer).
-2. **File > Open** this folder. Let Gradle sync. It downloads Gradle 8.11.1, the Android plugin and the libraries.
-3. On the phone: **Settings > About phone**, tap **Build number** 7 times. Then **Settings > System > Developer options**, turn on **USB debugging**.
-4. Plug the phone in and accept the "Allow USB debugging" prompt.
-5. In Android Studio pick the build variant **fossDebug** (View > Tool Windows > Build Variants) and press **Run**.
-
-Or from a terminal:
+With Android Studio (Ladybug or newer): open this folder, pick the build variant **fossDebug** and press Run.
+From a terminal:
 
 ```
 ./gradlew assembleFossDebug
 adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
 ```
-
-On first open, the app shows what it records and asks to start the VPN. Android then asks once to allow a
-VPN connection. Also allow notifications so alerts can reach you.
-
-Tips for the Moto Edge 50 Fusion:
-- **Private DNS** (Settings > Network & internet > Private DNS) hides server names from any VPN app. Set it to
-  **Off** or **Automatic** so the app can name servers. The Pulse screen reminds you when it's on.
-- **Battery**: Settings > Apps > Tracker Map > App battery usage > **Unrestricted**, so Android doesn't stop the VPN at night.
-- **Always-on VPN**: Settings > Network & internet > VPN > Tracker Map > gear icon > **Always-on VPN**.
-- **Usage access** (optional): lets the app know which app is on screen. Settings shows a shortcut to grant it.
-
-Only one VPN can run at a time on Android. If you use another VPN, Tracker Map pauses while it runs.
 
 ## Desktop view
 
@@ -96,48 +128,24 @@ core/        Pure Kotlin, no Android: packet parsing (IPv4/6, TCP, UDP, DNS, TLS
 app/         The Android app.
   vpn/       TrackerVpnService: the local VPN, socket forwarding, blocking policy.
   apps/      AppCatalog: installed apps, versions, icons, permissions.
-  data/      SQLite store (framework SQLite, no Room) and settings.
-  work/      Background analysis, alerts, scheduled scans (JobScheduler), community client.
+  data/      SQLite store, settings, backup.
+  work/      Background analysis, alerts, scheduled scans, community client.
   notify/    Notifications.
   lan/       Desktop view web server.
-  ui/        Jetpack Compose UI. No android.* imports here: screens take a Screens state and a UiActions interface.
-  MainViewModel.kt, MainActivity.kt
-app/src/main/assets/intel/   Offline data built by tools/data/build_assets.py (about 15 MB).
+  ui/        Jetpack Compose UI.
+app/src/androidTest/   End-to-end tests that drive the real app and real traffic on an emulator.
 tools/data/  Script that builds the offline data, with its sources.
-tools/verify/  A JVM-only Gradle build that tests core, compile-checks the app and renders screenshots
-             without the Android SDK (see below).
 docs/        Play Store notes, community server API, screenshots.
 ```
 
-## Checking without Android Studio
-
-`tools/verify` runs without the Android SDK, using Robolectric's `android-all` jar for Android classes,
-Compose Multiplatform desktop for Compose, and small stand-ins for a few androidx classes:
-
-```
-cd tools/verify
-gradle :core:test                          # unit tests
-gradle :app:compileKotlin                  # compile-check the foss app
-gradle :app:compileKotlin -Pflavor=play    # compile-check the Play app
-gradle :shots:run                          # render the UI to shots/build/shots/*.png
-```
-
-This catches code errors, but it is not a substitute for running on a phone.
-
 ## Status
 
-Built and checked here:
-- Core engine and detectors: unit tests pass.
-- The whole Android app (both builds) compiles against Android 15 classes and Compose.
-- All screens render (see screenshots).
+- Runs daily on a real phone (Moto Edge 50 Fusion, Android 14) and passes the emulator suite on Android 10, 13, 14 and 15.
+- Not done yet: Google Play billing for the Play build, the community score server ([docs/BACKEND.md](docs/BACKEND.md)),
+  and the Play Store listing ([docs/PLAY_STORE.md](docs/PLAY_STORE.md)).
 
-Not done yet:
-- **Not yet run on a real phone.** Expect a round of fixes on first install, especially in the VPN forwarding.
-- Google Play Billing for the Play build (`app/src/play/.../StoreConfig.kt`, marked TODO). Everything is unlocked until then.
-- The community score server is not built. The app side is ready and off by default; see [docs/BACKEND.md](docs/BACKEND.md).
-- Play Store listing and declarations: see [docs/PLAY_STORE.md](docs/PLAY_STORE.md).
+## Licence
 
-## Data and licences
-
-The offline data comes from open datasets. See [NOTICE.md](NOTICE.md). The tracker database is
-CC BY-SA 4.0, so the derived `trackers.tsv` must stay under that licence and keep its attribution.
+The code's licence is still to be chosen. Until a licence file is added, the usual copyright rules apply, so
+please ask before reusing the code. The offline data comes from open datasets with their own licences; see
+[NOTICE.md](NOTICE.md).
