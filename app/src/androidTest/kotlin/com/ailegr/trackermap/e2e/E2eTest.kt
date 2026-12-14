@@ -470,16 +470,19 @@ class E2eTest {
             H.toggle("Block on mobile data", "rule removed") { !rulesFor(When.ON_MOBILE) }
             expectAllowed("after removing the mobile rule, on 5G")
             // 3. A daily limit ignores free 5G, and counts it again once the setting is off.
-            graph.db.setBudget(TT, 50_000_000L)
+            // Earlier tests left mobile data on the helper app today, so the limit sits 50 MB above what already counts.
             val now = System.currentTimeMillis()
+            val dayStart = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val counted = graph.db.mobileBytesByApp(dayStart, count5g = false)[TT] ?: 0L
+            graph.db.setBudget(TT, counted + 50_000_000L)
             graph.db.saveFlows(listOf(Flow(0, H.ttUid, TT, now - 60_000, now - 59_000, "used-on-5g.test", "192.0.2.1", 443, 6, null, 0,
                 "Test", null, null, false, 1_000_000, 59_000_000, true, NetType.MOBILE_5G, false)), listOf(null))
             graph.notifyRulesChanged()
             Thread.sleep(1_500)
-            expectAllowed("60 MB on free 5G against a 50 MB limit")
+            expectAllowed("60 MB on free 5G, 50 MB left on the limit")
             graph.settings.update { it.copy(unlimited5g = false) }
             Thread.sleep(1_500)
-            expectBlocked("60 MB on 5G against a 50 MB limit, 5G counted")
+            expectBlocked("60 MB on 5G, 50 MB left on the limit, 5G counted")
         } finally {
             graph.db.setBudget(TT, null)
             graph.settings.update { it.copy(unlimited5g = false) }
