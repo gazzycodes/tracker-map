@@ -162,6 +162,8 @@ data class AppControls(
     /** Daily mobile data limit in MB, or 0 for none. */
     val budgetMb: Int = 0,
     val canBlockCompanies: Boolean = true,
+    /** The person turned off notifications for this app's alerts. */
+    val alertsMuted: Boolean = false,
 )
 
 data class AppDetailState(
@@ -253,6 +255,13 @@ data class SettingsState(
     val privateDnsWarning: Boolean = false,
     val usageAccess: Boolean = false,
     val dataNotice: String = "",
+    /** Android lets the app run in the background without battery limits. */
+    val batteryExempt: Boolean = true,
+    val notificationsAllowed: Boolean = true,
+    /** What the SIM says, for the setup: country code and phone company. */
+    val simCountry: String = "",
+    val carrier: String = "",
+    val mutedApps: Int = 0,
 )
 
 /** Everything the app draws at one moment, so the whole UI is a function of plain values. */
@@ -269,4 +278,20 @@ data class Screens(
     val scan: ScanState = ScanState(),
     val receipt: ReceiptState = ReceiptState(),
     val settings: SettingsState = SettingsState(),
+    /** The network, plan and battery setup after the first screens; shown until done or skipped. */
+    val setupDone: Boolean = true,
+    /** Alerts the person ignored, newest first, to look at again or bring back. */
+    val dismissed: List<AlertUi> = emptyList(),
+    val search: SearchState = SearchState(),
 )
+
+/** Results for a search across apps, companies and servers seen in the history. */
+data class SearchState(
+    val query: String = "",
+    val apps: List<SearchHit> = emptyList(),
+    val companies: List<SearchHit> = emptyList(),
+    val servers: List<SearchHit> = emptyList(),
+)
+
+/** One result: what matched, a line about it, and the app to open when tapped. */
+data class SearchHit(val title: String, val detail: String, val pkg: String?, val isTracker: Boolean = false)

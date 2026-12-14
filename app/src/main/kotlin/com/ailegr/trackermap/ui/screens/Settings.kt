@@ -99,6 +99,26 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
             }
         }
 
+        item { SectionLabel("Keep running in the background") }
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                KeyValue("Runs without battery limits", if (s.batteryExempt) "Yes" else "Not yet", if (s.batteryExempt) Palette.Cyan else Palette.Amber)
+                Text(
+                    if (s.batteryExempt) "Android won't stop Tracker Map to save battery, so nights and uploads are never missed."
+                    else "Android may stop Tracker Map in the background to save battery, and it then misses what apps do at night.",
+                    color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
+                )
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!s.batteryExempt) ActionButton("Allow", filled = true) { actions.requestBatteryExemption() }
+                    ActionButton("App settings", Palette.Muted) { actions.openSystemSettings(SystemScreen.APP_DETAILS) }
+                }
+                Text(
+                    "On Motorola, Xiaomi, Samsung and OnePlus phones, also set Battery to Unrestricted in App settings.",
+                    color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
+
         item { SectionLabel("Seeing and blocking") }
         item {
             GlassCard(Modifier.fillMaxWidth()) {
@@ -118,6 +138,10 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                 ToggleRow("An update adds trackers", null, s.notifyNewTrackers) { v -> set { it.copy(notifyNewTrackers = v) } }
                 ToggleRow("An app is busy at night", null, s.notifyNight) { v -> set { it.copy(notifyNight = v) } }
                 ToggleRow("Something looks unsafe", "Loan-app uploads, spyware signs, data spikes, budgets.", s.notifySafety) { v -> set { it.copy(notifySafety = v) } }
+                if (s.mutedApps > 0) Text(
+                    "${s.mutedApps} app${if (s.mutedApps == 1) " is" else "s are"} muted. Open an app's page to change it.",
+                    color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp),
+                )
                 ActionButton("Notification settings", Palette.Muted, modifier = Modifier.padding(top = 6.dp)) { actions.openSystemSettings(SystemScreen.NOTIFICATIONS) }
             }
         }
@@ -157,6 +181,13 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     ActionButton("Export CSV") { actions.exportCsv() }
                     ActionButton("Share PCAP") { actions.sharePcap() }
                 }
+                Text("Blocks and settings", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
+                Text("Save them to a file to keep a copy or move them to another phone. History isn't included.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionButton("Export") { actions.exportBackup() }
+                    ActionButton("Import") { actions.importBackup() }
+                }
+                ActionButton("Run setup again", Palette.Muted, modifier = Modifier.padding(top = 10.dp)) { actions.restartSetup() }
                 Row(Modifier.padding(top = 10.dp)) {
                     if (!confirmClear) ActionButton("Clear history", Palette.Magenta) { confirmClear = true }
                     else ActionButton("Tap again to delete all history", Palette.Magenta, filled = true) { confirmClear = false; actions.clearHistory() }
@@ -174,7 +205,7 @@ private fun trim(d: Double) = if (d == d.toInt().toDouble()) d.toInt().toString(
 
 /** A typed number that is saved as soon as it is valid, so any plan anywhere fits. */
 @Composable
-private fun NumberField(label: String, value: Double, modifier: Modifier, min: Double, max: Double = 1e7, whole: Boolean = false, onValue: (Double) -> Unit) {
+internal fun NumberField(label: String, value: Double, modifier: Modifier, min: Double, max: Double = 1e7, whole: Boolean = false, onValue: (Double) -> Unit) {
     val shown = if (whole) value.toInt().toString() else trim(value)
     var text by remember { mutableStateOf(shown) }
     // Follow a change made elsewhere, but leave half-typed numbers like "2." alone.
@@ -191,7 +222,7 @@ private fun NumberField(label: String, value: Double, modifier: Modifier, min: D
 }
 
 @Composable
-private fun TextSetting(label: String, value: String, modifier: Modifier, onValue: (String) -> Unit) {
+internal fun TextSetting(label: String, value: String, modifier: Modifier, onValue: (String) -> Unit) {
     var text by remember { mutableStateOf(value) }
     androidx.compose.runtime.LaunchedEffect(value) { if (text.trim() != value) text = value }
     OutlinedTextField(

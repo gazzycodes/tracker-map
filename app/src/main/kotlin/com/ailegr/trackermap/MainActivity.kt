@@ -37,12 +37,14 @@ class MainActivity : ComponentActivity() {
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         vm?.vpnPermissionResult(r.resultCode == Activity.RESULT_OK)
     }
-    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notifPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm?.screenResumed() }
+    private val saveBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri -> uri?.let { vm?.writeBackup(it) } }
+    private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm?.readBackup(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        askForNotifications()
+        if (TrackerMapApp.graph.settings.now.setupDone) askForNotifications() // new installs are asked during setup
         handle(intent)
         resumeMonitoring()
         setContent {
@@ -60,7 +62,13 @@ class MainActivity : ComponentActivity() {
             val scan by model.scan.collectAsStateWithLifecycle()
             val receipt by model.receipt.collectAsStateWithLifecycle()
             val settings by model.settings.collectAsStateWithLifecycle()
-            val screens = Screens(onboarded, pulse, apps, sort, showSystem, detail, night, alerts, contacts, scan, receipt, settings)
+            val setupDone by model.setupDone.collectAsStateWithLifecycle()
+            val dismissed by model.dismissed.collectAsStateWithLifecycle()
+            val search by model.search.collectAsStateWithLifecycle()
+            val screens = Screens(
+                onboarded, pulse, apps, sort, showSystem, detail, night, alerts, contacts, scan, receipt, settings,
+                setupDone = setupDone, dismissed = dismissed, search = search,
+            )
 
             LaunchedEffect(model) {
                 model.events.collect { e ->
@@ -68,6 +76,8 @@ class MainActivity : ComponentActivity() {
                         is UiEvent.NeedVpnPermission -> vpnPermission.launch(e.intent)
                         is UiEvent.Launch -> runCatching { startActivity(e.intent) }
                         is UiEvent.Toast -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_LONG).show()
+                        is UiEvent.CreateBackup -> runCatching { saveBackup.launch(e.name) }
+                        UiEvent.PickBackup -> runCatching { openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
                     }
                 }
             }
@@ -79,6 +89,12 @@ class MainActivity : ComponentActivity() {
                 TrackerMapUi(screens, model, nav)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Coming back from Android's battery or notification screens: show what changed.
+        vm?.screenResumed()
     }
 
     override fun onPostCreate(savedInstanceState: Bundle?) {

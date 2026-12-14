@@ -50,12 +50,13 @@ import com.ailegr.trackermap.ui.model.UiActions
 import com.ailegr.trackermap.ui.theme.Palette
 import com.ailegr.trackermap.ui.theme.Type
 
-enum class MorePage { MENU, SCAN, RECEIPT, SETTINGS }
+enum class MorePage { MENU, SCAN, RECEIPT, SETTINGS, SEARCH }
 
 @Composable
 fun MoreMenu(open: (MorePage) -> Unit, contentPadding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { ScreenTitle("More") }
+        item { MenuCard("Search", "Find any app, company or server in your history.", Palette.Text) { open(MorePage.SEARCH) } }
         item { MenuCard("Spyware scan", "Check every app for stalkerware and spying signs.", Palette.Magenta) { open(MorePage.SCAN) } }
         item { MenuCard("Today's receipt", "Your phone's day on one card, ready to share.", Palette.Amber) { open(MorePage.RECEIPT) } }
         item { MenuCard("Settings", "Data plan, blocking, notifications, desktop view, export.", Palette.Cyan) { open(MorePage.SETTINGS) } }

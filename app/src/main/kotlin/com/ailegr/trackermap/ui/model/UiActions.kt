@@ -34,6 +34,25 @@ interface UiActions {
     fun setQuietHours(fromHour: Int, toHour: Int)
     /** Phone access was just allowed or refused. */
     fun phoneAccessChanged()
+
+    /** Bring back an alert that was ignored. */
+    fun restoreAlert(key: String) {}
+    /** Hear about this app or not; alerts still show in the app either way. */
+    fun setAlertsMuted(pkg: String, muted: Boolean) {}
+    /** The app came back to the front: re-read things the person may have changed in Android's settings. */
+    fun screenResumed() {}
+    /** The first-run setup was finished or skipped. */
+    fun finishSetup() {}
+    /** Show the first-run setup again, from Settings. */
+    fun restartSetup() {}
+    /** Ask Android to let Tracker Map keep running in the background. */
+    fun requestBatteryExemption() {}
+    /** Save blocks and settings to a file of the person's choosing. */
+    fun exportBackup() {}
+    /** Read blocks and settings back from a file. */
+    fun importBackup() {}
+    /** Search apps, companies and servers in the history. Blank clears it. */
+    fun search(query: String) {}
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }

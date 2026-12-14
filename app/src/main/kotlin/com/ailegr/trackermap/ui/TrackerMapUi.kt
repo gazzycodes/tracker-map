@@ -50,6 +50,8 @@ import com.ailegr.trackermap.ui.screens.PulseScreen
 import com.ailegr.trackermap.ui.screens.ReceiptScreen
 import com.ailegr.trackermap.ui.screens.ScanScreen
 import com.ailegr.trackermap.ui.screens.SettingsScreen
+import com.ailegr.trackermap.ui.screens.SetupScreen
+import com.ailegr.trackermap.ui.screens.SearchScreen
 import com.ailegr.trackermap.ui.theme.Palette
 import com.ailegr.trackermap.ui.theme.TrackerMapTheme
 
@@ -81,6 +83,10 @@ fun TrackerMapUi(s: Screens, actions: UiActions, nav: Nav) {
                 Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { OnboardingScreen(s.pulse, actions) }
                 return@Box
             }
+            if (!s.setupDone) {
+                Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) { SetupScreen(s.settings, actions) }
+                return@Box
+            }
             val pad = PaddingValues(start = 18.dp, end = 18.dp, bottom = 110.dp)
             val detail = s.detail
             AnimatedContent(
@@ -94,12 +100,13 @@ fun TrackerMapUi(s: Screens, actions: UiActions, nav: Nav) {
                     Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, contentPadding = pad)
                     Tab.APPS -> AppsScreen(s.apps, s.sort, s.showSystem, actions, pad)
                     Tab.NIGHT -> NightScreen(s.night, actions, pad)
-                    Tab.ALERTS -> AlertsScreen(s.alerts, s.contacts, actions, pad)
+                    Tab.ALERTS -> AlertsScreen(s.alerts, s.contacts, s.dismissed, actions, pad)
                     Tab.MORE -> when (nav.more) {
                         MorePage.MENU -> MoreMenu({ nav.more = it }, pad)
                         MorePage.SCAN -> ScanScreen(s.scan, actions, { nav.more = MorePage.MENU }, pad)
                         MorePage.RECEIPT -> ReceiptScreen(s.receipt, actions, { nav.more = MorePage.MENU }, pad)
                         MorePage.SETTINGS -> SettingsScreen(s.settings, actions, { nav.more = MorePage.MENU }, pad)
+                        MorePage.SEARCH -> SearchScreen(s.search, actions, { nav.more = MorePage.MENU }, pad)
                     }
                 }
             }

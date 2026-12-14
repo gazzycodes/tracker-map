@@ -13,7 +13,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -33,11 +40,25 @@ import com.ailegr.trackermap.ui.theme.Palette
 import com.ailegr.trackermap.ui.theme.Type
 
 @Composable
-fun AlertsScreen(alerts: List<AlertUi>, contacts: List<FirstContactUi>, actions: UiActions, contentPadding: PaddingValues) {
+fun AlertsScreen(alerts: List<AlertUi>, contacts: List<FirstContactUi>, dismissed: List<AlertUi>, actions: UiActions, contentPadding: PaddingValues) {
+    // The alert just ignored, offered back for a few seconds.
+    var undo by remember { mutableStateOf<AlertUi?>(null) }
+    LaunchedEffect(undo) { if (undo != null) { delay(6_000); undo = null } }
+    var showDismissed by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { ScreenTitle("Alerts", if (alerts.isEmpty()) "All quiet" else "${alerts.size} to look at") }
+        undo?.let { u ->
+            item(key = "undo") {
+                GlassCard(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Ignored: ${u.title}", color = Palette.Muted, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                        ActionButton("Undo") { actions.restoreAlert(u.key); undo = null }
+                    }
+                }
+            }
+        }
         if (alerts.isEmpty()) item { EmptyNote("Nothing needs you. You'll hear about new trackers after updates, night-time uploads, spyware signs and data spikes here.") }
-        items(alerts, key = { it.key }) { a -> AlertCard(a, actions); Spacer(Modifier.size(10.dp)) }
+        items(alerts, key = { it.key }) { a -> AlertCard(a, actions) { undo = a }; Spacer(Modifier.size(10.dp)) }
         if (contacts.isNotEmpty()) {
             item { SectionLabel("New servers, last 2 days") }
             items(contacts, key = { "fc" + it.appLabel + it.domain }) { c ->
@@ -56,11 +77,31 @@ fun AlertsScreen(alerts: List<AlertUi>, contacts: List<FirstContactUi>, actions:
                 }
             }
         }
+        if (dismissed.isNotEmpty()) {
+            item(key = "dismissed-head") {
+                Row(
+                    Modifier.fillMaxWidth().clickable { showDismissed = !showDismissed }.padding(top = 18.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("IGNORED (${dismissed.size})", style = Type.Label, modifier = Modifier.weight(1f))
+                    Text(if (showDismissed) "Hide" else "Show", color = Palette.Cyan, fontSize = 13.sp)
+                }
+            }
+            if (showDismissed) items(dismissed, key = { "d" + it.key }) { a ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(a.title, color = Palette.Muted, fontSize = 13.sp, maxLines = 2)
+                        Text(listOfNotNull(a.appLabel, a.whenText).joinToString(" · "), style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1)
+                    }
+                    ActionButton("Restore", Palette.Cyan) { actions.restoreAlert(a.key) }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun AlertCard(a: AlertUi, actions: UiActions) {
+private fun AlertCard(a: AlertUi, actions: UiActions, onIgnored: () -> Unit) {
     val c = Palette.severity(a.severity)
     GlassCard(Modifier.fillMaxWidth(), accent = c) {
         Row(verticalAlignment = Alignment.Top) {
@@ -83,7 +124,10 @@ private fun AlertCard(a: AlertUi, actions: UiActions) {
                     AlertAction.UNINSTALL -> "Uninstall" to Palette.Magenta
                     AlertAction.OPEN_SETTINGS -> "App settings" to Palette.Cyan
                 }
-                ActionButton(label, col) { actions.alertAction(a.key, act, a.pkg) }
+                ActionButton(label, col) {
+                    actions.alertAction(a.key, act, a.pkg)
+                    if (act == AlertAction.IGNORE) onIgnored()
+                }
             }
         }
     }

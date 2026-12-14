@@ -227,6 +227,11 @@ private fun Controls(d: AppDetailState, actions: UiActions) {
         ToggleRow("Block on mobile data", "Let it online on Wi-Fi only.", c.blockedMobile) { actions.blockApp(d.pkg, c.blockedAlways, it, c.blockedScreenOff) }
         ToggleRow("Block with the screen off", "Stops uploads while you sleep or the phone is in your pocket.", c.blockedScreenOff) { actions.blockApp(d.pkg, c.blockedAlways, c.blockedMobile, it) }
         ToggleRow("Quarantine", "Blocked until you let it out. Good for a new app you don't trust yet.", c.quarantined) { actions.setQuarantine(d.pkg, it) }
+        ToggleRow(
+            "Notify me about this app",
+            if (c.alertsMuted) "Muted: its alerts still show in the Alerts tab, and danger alerts like spyware signs still notify." else "Off mutes notifications for this app only.",
+            !c.alertsMuted,
+        ) { actions.setAlertsMuted(d.pkg, !it) }
         Text("Daily mobile data limit", color = Palette.Text, fontSize = 15.sp, modifier = Modifier.padding(top = 10.dp))
         Text("Blocked on mobile data once it uses this much in a day.", color = Palette.Muted, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

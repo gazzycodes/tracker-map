@@ -64,6 +64,10 @@ sealed class UiEvent {
     class NeedVpnPermission(val intent: Intent) : UiEvent()
     class Launch(val intent: Intent) : UiEvent()
     class Toast(val text: String) : UiEvent()
+    /** Ask where to save a backup file, suggesting [name]. */
+    class CreateBackup(val name: String) : UiEvent()
+    /** Ask which backup file to read. */
+    object PickBackup : UiEvent()
 }
 
 /**
@@ -103,6 +107,13 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     val settings: StateFlow<SettingsState> = _settings.asStateFlow()
     val onboarded: StateFlow<Boolean> get() = _onboarded
     private val _onboarded = MutableStateFlow(graph.settings.now.onboarded)
+    private val _setupDone = MutableStateFlow(graph.settings.now.setupDone)
+    val setupDone: StateFlow<Boolean> = _setupDone.asStateFlow()
+    private val _dismissed = MutableStateFlow<List<AlertUi>>(emptyList())
+    val dismissed: StateFlow<List<AlertUi>> = _dismissed.asStateFlow()
+    private val _search = MutableStateFlow(com.ailegr.trackermap.ui.model.SearchState())
+    val search: StateFlow<com.ailegr.trackermap.ui.model.SearchState> = _search.asStateFlow()
+    private var searchJob: kotlinx.coroutines.Job? = null
 
     private var receiptDay = 0 // 0 = today, -1 = yesterday ...
     private var scoreCache: Map<String, AppScore> = emptyMap()
@@ -199,7 +210,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     private suspend fun refreshSlow() {
         val now = System.currentTimeMillis()
         val today = graph.analyzer.dayStart(now)
-        _alerts.value = db.alerts(100).map(::alertUi)
+        refreshAlerts()
         scoreCache = graph.analyzer.scores(now - 7 * DAY)
         val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, db.flows(today))
         withContext(Dispatchers.Main) { _pulse.value = _pulse.value.copy(phoneScore = phone); updatePulse() }
@@ -358,6 +369,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 blockedAlways = appRule(When.ALWAYS), blockedMobile = appRule(When.ON_MOBILE), blockedScreenOff = appRule(When.SCREEN_OFF),
                 quarantined = pkg in db.quarantined(), budgetMb = ((db.budgets()[pkg] ?: 0L) / 1_000_000).toInt(),
                 canBlockCompanies = StoreConfig.blockingLevel == BlockingLevel.FULL,
+                alertsMuted = pkg in graph.settings.now.mutedApps,
             ),
             loading = false,
         )
@@ -366,6 +378,9 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     private fun refreshSettings() {
         val p = graph.settings.now
         _onboarded.value = p.onboarded
+        _setupDone.value = p.setupDone
+        val tm = app.getSystemService(android.content.Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager?
+        val power = app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager?
         _settings.value = SettingsState(
             vpnOn = graph.live.snapshot.value.status == VpnStatus.ON,
             blockQuic = p.blockQuic, blockTrackers = p.blockTrackers,
@@ -383,6 +398,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             privateDnsWarning = graph.live.snapshot.value.privateDns,
             dataNotice = "Tracker data: AdGuard companies database, based on WhoTracks.Me (CC BY-SA 4.0). Spyware list: Echap stalkerware-indicators (CC BY 4.0). " +
                 "Countries and networks: ip-location-db (public domain). Map: Natural Earth.",
+            batteryExempt = power?.isIgnoringBatteryOptimizations(app.packageName) ?: true,
+            notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled(),
+            simCountry = runCatching { tm?.simCountryIso?.uppercase(Locale.ROOT) }.getOrNull().orEmpty(),
+            carrier = runCatching { tm?.simOperatorName }.getOrNull().orEmpty(),
+            mutedApps = p.mutedApps.size,
         )
     }
 
@@ -442,7 +462,95 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         }
     }
 
-    override fun dismissAlert(key: String) = io { db.dismissAlert(key); _alerts.value = db.alerts(100).map(::alertUi) }.let { }
+    override fun dismissAlert(key: String) = io { db.dismissAlert(key); refreshAlerts() }.let { }
+
+    override fun restoreAlert(key: String) = io { db.restoreAlert(key); refreshAlerts() }.let { }
+
+    private fun refreshAlerts() {
+        _alerts.value = db.alerts(100).map(::alertUi)
+        _dismissed.value = db.alerts(50, onlyDismissed = true).map(::alertUi)
+    }
+
+    override fun setAlertsMuted(pkg: String, muted: Boolean) {
+        graph.settings.update { it.copy(mutedApps = if (muted) it.mutedApps + pkg else it.mutedApps - pkg) }
+        _detail.value?.takeIf { it.pkg == pkg }?.let { d -> _detail.value = d.copy(controls = d.controls.copy(alertsMuted = muted)) }
+    }
+
+    override fun screenResumed() = refreshSettings()
+
+    override fun finishSetup() = graph.settings.update { it.copy(setupDone = true) }
+
+    override fun restartSetup() = graph.settings.update { it.copy(setupDone = false) }
+
+    @android.annotation.SuppressLint("BatteryLife")
+    override fun requestBatteryExemption() {
+        val power = app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager?
+        if (power?.isIgnoringBatteryOptimizations(app.packageName) == true) { openSystemSettings(SystemScreen.APP_DETAILS); return }
+        // The open-source build may ask directly; the Play build opens the list where the person picks the app.
+        val declared = app.checkSelfPermission(android.Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}"))
+        val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        val i = if (declared && direct.resolveActivity(app.packageManager) != null) direct else list
+        _events.tryEmit(UiEvent.Launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+    }
+
+    override fun exportBackup() {
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.ROOT).format(Date())
+        _events.tryEmit(UiEvent.CreateBackup("tracker-map-backup-$day.json"))
+    }
+
+    override fun importBackup() { _events.tryEmit(UiEvent.PickBackup) }
+
+    /** The person picked where to save the backup. */
+    fun writeBackup(uri: Uri) = io {
+        val text = com.ailegr.trackermap.data.Backup.export(db, graph.settings, System.currentTimeMillis())
+        val ok = runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
+        _events.tryEmit(UiEvent.Toast(if (ok) "Saved your blocks and settings." else "Couldn't save the file. Try another place."))
+    }.let { }
+
+    /** The person picked a backup file to read. */
+    fun readBackup(uri: Uri) = io {
+        val msg = runCatching {
+            val text = app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+            require(text.length < 2_000_000) { "This file is too big to be a Tracker Map backup." }
+            val r = com.ailegr.trackermap.data.Backup.import(text, db, graph.settings, System.currentTimeMillis())
+            rulesChanged()
+            "Restored ${r.rules} blocks, ${r.budgets} data limits and ${r.quarantined} quarantined apps, and your settings."
+        }.getOrElse { e -> (e as? IllegalArgumentException)?.message ?: "Couldn't read that file." }
+        _events.tryEmit(UiEvent.Toast(msg))
+    }.let { }
+
+    override fun search(query: String) {
+        searchJob?.cancel()
+        val q = query.trim()
+        if (q.length < 2) { _search.value = com.ailegr.trackermap.ui.model.SearchState(query); return }
+        _search.value = _search.value.copy(query = query)
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            delay(250) // wait for typing to pause
+            runCatching {
+                val now = System.currentTimeMillis()
+                val rows = db.searchFlows(q, now - graph.entitlements.historyDays * DAY)
+                val apps = _apps.value.filter { it.label.contains(q, true) || it.pkg.contains(q, true) }.take(10).map {
+                    com.ailegr.trackermap.ui.model.SearchHit(it.label, "${it.trackers} trackers · ${it.companies} companies · ${it.lastSeenText}", it.pkg, it.trackers > 0)
+                }
+                val companies = rows.filter { it.owner.contains(q, true) }.groupBy { it.owner }.map { (owner, rs) ->
+                    val top = rs.groupBy { it.pkg }.maxByOrNull { (_, v) -> v.sumOf { it.count } }?.key
+                    val appNames = rs.mapNotNull { it.pkg }.distinct()
+                    com.ailegr.trackermap.ui.model.SearchHit(
+                        owner, "${appNames.size} apps · ${rs.sumOf { it.count }} connections" + (top?.let { " · most from ${graph.catalog.label(it)}" } ?: ""),
+                        top, rs.any { it.tracker },
+                    )
+                }.sortedByDescending { it.isTracker }.take(10)
+                val servers = rows.filter { (it.host ?: it.ip).contains(q, true) }.take(30).map { r ->
+                    com.ailegr.trackermap.ui.model.SearchHit(
+                        r.host ?: r.ip, "${r.pkg?.let { graph.catalog.label(it) } ?: "Unknown app"} · ${r.owner.ifBlank { "unknown owner" }} · ${r.count}× · ${Format.minutesAgo(now, r.lastMs)}",
+                        r.pkg, r.tracker,
+                    )
+                }
+                if (_search.value.query.trim() == q) _search.value = com.ailegr.trackermap.ui.model.SearchState(query, apps, companies, servers)
+            }
+        }
+    }
 
     override fun runScan() {
         _scan.value = _scan.value.copy(running = true)

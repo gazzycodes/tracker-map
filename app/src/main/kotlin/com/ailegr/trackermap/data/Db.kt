@@ -151,6 +151,19 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         arrayOf(fromMs.toString()),
     ).use { c -> c.list { AppTotals(it.getString(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getLong(6), it.getInt(7)) } }
 
+    data class SearchRow(val pkg: String?, val host: String?, val ip: String, val owner: String, val tracker: Boolean, val count: Int, val lastMs: Long)
+
+    /** Servers and companies in the history whose name, owner or address contains [text]. */
+    fun searchFlows(text: String, fromMs: Long, limit: Int = 80): List<SearchRow> {
+        val like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        return readableDatabase.rawQuery(
+            """SELECT pkg, host, ip, owner, MAX(tracker), COUNT(*), MAX(start) FROM flows
+               WHERE start >= ? AND (host LIKE ? ESCAPE '\' OR owner LIKE ? ESCAPE '\' OR ip LIKE ? ESCAPE '\')
+               GROUP BY pkg, IFNULL(host, ip) ORDER BY COUNT(*) DESC LIMIT ?""",
+            arrayOf(fromMs.toString(), like, like, like, limit.toString()),
+        ).use { c -> c.list { SearchRow(it.getString(0), it.getString(1), it.getString(2) ?: "", it.getString(3) ?: "", it.getInt(4) == 1, it.getInt(5), it.getLong(6)) } }
+    }
+
     /** When the oldest connection still kept started, or null with no history. */
     fun firstFlowAt(): Long? = readableDatabase.rawQuery("SELECT MIN(start) FROM flows", null)
         .use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
@@ -320,8 +333,11 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         return writableDatabase.insertWithOnConflict("alerts", null, cv, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
 
-    fun alerts(limit: Int = 200, includeDismissed: Boolean = false): List<Alert> =
-        readableDatabase.query("alerts", null, if (includeDismissed) null else "dismissed = 0", null, null, null, "at DESC", limit.toString())
+    fun alerts(limit: Int = 200, includeDismissed: Boolean = false, onlyDismissed: Boolean = false): List<Alert> =
+        readableDatabase.query(
+            "alerts", null, when { onlyDismissed -> "dismissed = 1"; includeDismissed -> null; else -> "dismissed = 0" },
+            null, null, null, "at DESC", limit.toString(),
+        )
             .use { c ->
                 c.list {
                     Alert(
@@ -336,6 +352,10 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
 
     fun dismissAlert(key: String) {
         writableDatabase.update("alerts", ContentValues().apply { put("dismissed", 1) }, "key = ?", arrayOf(key))
+    }
+
+    fun restoreAlert(key: String) {
+        writableDatabase.update("alerts", ContentValues().apply { put("dismissed", 0) }, "key = ?", arrayOf(key))
     }
 
     fun markAlertsRead() {
