@@ -5,9 +5,8 @@
 # Results, screenshots and logs are uploaded as artifacts. Releases are not touched here.
 name: End-to-end tests
 
+# Started by hand before a release, not on every push: four emulators use a lot of the free build minutes.
 on:
-  push:
-    branches-ignore: [main]
   workflow_dispatch:
 
 concurrency:
