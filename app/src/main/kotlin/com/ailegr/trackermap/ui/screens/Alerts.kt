@@ -44,9 +44,13 @@ fun AlertsScreen(alerts: List<AlertUi>, contacts: List<FirstContactUi>, actions:
                 Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(c.flag, fontSize = 14.sp)
                     Spacer(Modifier.width(10.dp))
+                    // A bare address says little; lead with who runs it and keep the address small.
+                    val bare = isAddress(c.domain)
+                    val head = if (bare) c.owner.ifBlank { "an unnamed server" } else c.domain
+                    val sub = if (bare) c.domain else c.owner
                     Column(Modifier.weight(1f)) {
-                        Text("${c.appLabel} → ${c.domain}", color = if (c.isTracker) Palette.Amber else Palette.Text, fontSize = 13.sp, maxLines = 1)
-                        Text(c.owner, style = Type.Mono.copy(fontSize = 11.sp))
+                        Text("${c.appLabel} → $head", color = if (c.isTracker) Palette.Amber else Palette.Text, fontSize = 13.sp, maxLines = 1)
+                        Text(sub, style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1)
                     }
                     Text(c.whenText, style = Type.Mono.copy(fontSize = 11.sp))
                 }
@@ -84,3 +88,6 @@ private fun AlertCard(a: AlertUi, actions: UiActions) {
         }
     }
 }
+
+/** True for an IPv4 or IPv6 address rather than a site name. */
+internal fun isAddress(s: String): Boolean = s.contains(':') || (s.isNotEmpty() && s.all { it.isDigit() || it == '.' })

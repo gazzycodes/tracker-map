@@ -49,6 +49,8 @@ class Recorder(
         var ended = false
         var rowId = 0L
         var dirty = true
+        /** Whether this flow has been checked against the app's known servers. */
+        var contactDone = false
         var lastSaved = 0L
         var dest: Destination? = null
         var pkg: String? = null
@@ -144,11 +146,18 @@ class Recorder(
                 if (ids != null) a.rowId = ids[i]
                 a.lastSaved = nowMs; a.dirty = false
                 val f = flows[i]
-                if (!a.announced) {
-                    a.announced = true
-                    val isNew = f.packageName != null && runCatching {
+                // A nameless connection that has sent nothing is usually the losing half of a
+                // dual-stack race (an app opens IPv6 and IPv4 at once and drops the slower one before
+                // saying which site it wants). It isn't a new server, so wait for data or a name.
+                var isNew = false
+                if (!a.contactDone && f.packageName != null && (f.host != null || a.up > 0)) {
+                    a.contactDone = true
+                    isNew = runCatching {
                         graph.db.addContact(f.packageName!!, f.host?.let(Domains::registrable) ?: f.ip, f.startMs, f.owner, f.countryCode, f.isTracker)
                     }.getOrDefault(false)
+                }
+                if (!a.announced) {
+                    a.announced = true
                     events += liveEvent(f.copy(id = a.rowId), intel, isNew)
                     countToday(f)
                     val c = f.countryCode?.let { intel.countries[it] }

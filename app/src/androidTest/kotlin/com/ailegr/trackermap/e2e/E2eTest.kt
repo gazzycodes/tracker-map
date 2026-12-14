@@ -544,6 +544,49 @@ class E2eTest {
         expectAllowed("after changing the plan")
     }
 
+    /** Taps the Block or Unblock at the end of a company's row on the app's page. */
+    private fun tapCompanyButton(company: String, label: String) {
+        for (attempt in 1..10) {
+            try {
+                val y = find(company, 10_000, scroll = true).visibleBounds.centerY()
+                val btn = H.device.findObjects(By.text(label)).minByOrNull { Math.abs(it.visibleBounds.centerY() - y) }
+                    ?: throw AssertionError("no $label next to $company")
+                val b = btn.visibleBounds
+                assertTrue("the nearest $label is not on $company's row", Math.abs(b.centerY() - y) < 120)
+                H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
+        }
+    }
+
+    private fun companyRule() = graph.db.rules().any { !it.allow && it.forApp == TT && it.target is Target.Company }
+
+    @Test fun t23_blockOneCompanyFromAnAppsPage() {
+        H.ensureOn()
+        assumeTrue("this edition can't block companies", com.ailegr.trackermap.StoreConfig.blockingLevel == com.ailegr.trackermap.core.rules.BlockingLevel.FULL)
+        val since = System.currentTimeMillis()
+        traffic(listOf(google, facebook))
+        waitForFlows(since, "the app talked to Google and Meta", timeoutMs = 40_000) { fs ->
+            fs.any { it.host == "graph.facebook.com" } && fs.any { it.host == "www.google.com" }
+        }
+        // On the app's page, block only Meta.
+        openDetail()
+        tapCompanyButton("Meta", "Block")
+        waitUntil("Meta blocked for this app", 10_000) { companyRule() }
+        Thread.sleep(1_000)
+        var r = traffic(listOf(google, facebook))
+        if (google !in r.ok) { Thread.sleep(3_000); r = traffic(listOf(google, facebook)) }
+        assertTrue("Meta still reachable after blocking it: ${r.ok}", facebook !in r.ok)
+        assertTrue("blocking Meta also cut off Google: ${r.failed}", google in r.ok)
+        // Unblock it from the same row.
+        openDetail()
+        tapCompanyButton("Meta", "Unblock")
+        waitUntil("Meta unblocked", 10_000) { !companyRule() }
+        Thread.sleep(1_000)
+        var r2 = traffic(listOf(facebook))
+        if (facebook !in r2.ok) { Thread.sleep(3_000); r2 = traffic(listOf(facebook)) }
+        assertTrue("Meta still blocked after unblocking: ${r2.failed}", facebook in r2.ok)
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()
