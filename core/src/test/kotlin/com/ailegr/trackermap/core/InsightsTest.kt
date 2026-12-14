@@ -155,7 +155,7 @@ class InsightsTest {
         val b = Budgets.check(mapOf(pkg to 20_000_000L), flows, today)
         assertTrue(b[0].exceeded)
         val plan = Plan(price = 299.0, gbPerDay = 2.0, days = 28)
-        assertEquals(5.34, plan.rupeesPerGb, 0.01)
+        assertEquals(5.34, plan.pricePerGb, 0.01)
         assertTrue(Budgets.alert(b[0], ::label, plan, today, today).body.contains("₹0.16"))
 
         val clean = Scores.app(null, pkg, flows)
