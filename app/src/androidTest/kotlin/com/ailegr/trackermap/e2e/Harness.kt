@@ -249,13 +249,30 @@ object H {
         waitUntil("monitoring on", 30_000) { vpnOn }
         waitUntil("Android shows a VPN network", 15_000) { systemVpnUp() }
         // A fresh install then shows the network, plan and battery setup; most tests skip it.
-        if (skipSetup && !graph.settings.now.setupDone) {
-            tap("Skip setup")
-            waitUntil("setup skipped", 5_000) { graph.settings.now.setupDone }
-        }
+        if (skipSetup) skipSetupIfShown()
     }
 
-    fun ensureOn() { if (!vpnOn || !systemVpnUp()) onboardAndTurnOn() }
+    /** Leaves the setup steps if they're showing, so one test stopping halfway through setup doesn't hold up the rest. */
+    fun skipSetupIfShown() {
+        if (graph.settings.now.setupDone) return
+        launch()
+        tapExact("Skip setup")
+        waitUntil("setup skipped", 5_000) { graph.settings.now.setupDone }
+    }
+
+    fun ensureOn() { if (!vpnOn || !systemVpnUp()) onboardAndTurnOn() else skipSetupIfShown() }
+
+    /** Taps the element whose whole text is exactly this, for buttons whose words also appear inside longer text. */
+    fun tapExact(text: String, timeoutMs: Long = 8_000) {
+        val sel = By.text(text)
+        for (attempt in 1..20) {
+            try {
+                val o = device.wait(Until.findObject(sel), timeoutMs) ?: throw AssertionError("Button not on screen: \"$text\"")
+                val b = o.visibleBounds
+                device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5)) }
+        }
+    }
 
     fun powerButton(): UiObject2? = device.findObject(By.desc(Pattern.compile("Monitoring (on|off)")))
 

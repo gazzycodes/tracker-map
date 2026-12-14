@@ -109,13 +109,13 @@ class E2eTest {
             val before = graph.settings.now
             find("Your phone company", 15_000, scroll = false)
             find("Phone company")
-            tap("Next")
+            H.tapExact("Next")
             find("Your data plan")
-            tap("Not sure") // means unlimited, and moves on to the last step
+            H.tapExact("Not sure") // means unlimited, and moves on to the last step
             find("Keep it running")
             find("Runs without battery limits")
             assertEquals("Not sure should mean an unlimited plan", com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED, graph.settings.now.planKind)
-            tap("Done")
+            H.tapExact("Done")
             waitUntil("setup finished", 5_000) { graph.settings.now.setupDone }
             graph.settings.update { it.copy(planKind = before.planKind) }
         }
@@ -675,7 +675,7 @@ class E2eTest {
         H.launch(); tab("More"); tab("More"); tap("Settings")
         tap("Run setup again")
         find("Your phone company", 10_000, scroll = false)
-        tap("Skip setup")
+        H.tapExact("Skip setup")
         waitUntil("setup skipped again", 5_000) { graph.settings.now.setupDone }
         find("Run setup again")
     }

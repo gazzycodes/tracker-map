@@ -81,7 +81,7 @@ fun SetupScreen(s: SettingsState, actions: UiActions) {
                     }
                     1 -> {
                         Title("Your data plan")
-                        Body("So Tracker Map can show what your data costs and warn you before you run out. Pick Not sure and it just shows how much you use.")
+                        Body("So Tracker Map can show what your data costs and warn you before you run out. If you don't know your plan, it just shows how much you use.")
                         Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Pill("Per day", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
                             Pill("Per month", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
