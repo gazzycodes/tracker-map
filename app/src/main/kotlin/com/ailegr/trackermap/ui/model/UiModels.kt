@@ -62,7 +62,10 @@ data class PulseState(
     val upRate: Long = 0,
     val downRate: Long = 0,
     val todayBytes: Long = 0,
+    /** Mobile data the plan counts today. */
     val mobileBytes: Long = 0,
+    /** Mobile data on 5G that an unlimited-5G plan doesn't count. */
+    val free5gBytes: Long = 0,
     val mobileCost: String = "₹0",
     /** The plan's daily allowance, for the data ring. */
     val dailyPlanBytes: Long = 2_000_000_000,
@@ -209,6 +212,10 @@ data class SettingsState(
     val planRupees: Double = 299.0,
     val planGbPerDay: Double = 2.0,
     val planDays: Int = 28,
+    /** The plan doesn't count data on 5G. */
+    val unlimited5g: Boolean = false,
+    /** Phone access granted, so the app can tell 5G from 4G. */
+    val phoneAccess: Boolean = false,
     val notifyNewTrackers: Boolean = true,
     val notifyNight: Boolean = true,
     val notifySafety: Boolean = true,

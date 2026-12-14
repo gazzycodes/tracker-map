@@ -16,6 +16,8 @@ data class Prefs(
     val planRupees: Double = 299.0,
     val planGbPerDay: Double = 2.0,
     val planDays: Int = 28,
+    /** The plan doesn't count data used on 5G (Jio, Airtel and others offer this). */
+    val unlimited5g: Boolean = false,
     val quarantineNewApps: Boolean = false,
     val blockTrackers: Boolean = false,
     val notifyNewTrackers: Boolean = true,
@@ -33,7 +35,7 @@ data class Prefs(
     /** The person chose Private DNS on purpose (e.g. for ad blocking) and hid the note about it. */
     val privateDnsNoteHidden: Boolean = false,
 ) {
-    val plan get() = Plan(planRupees, planGbPerDay, planDays)
+    val plan get() = Plan(planRupees, planGbPerDay, planDays, unlimited5g)
 }
 
 class Settings(context: Context) {
@@ -58,6 +60,7 @@ class Settings(context: Context) {
         planRupees = sp.getFloat("plan_rupees", 299f).toDouble(),
         planGbPerDay = sp.getFloat("plan_gb_day", 2f).toDouble(),
         planDays = sp.getInt("plan_days", 28),
+        unlimited5g = sp.getBoolean("unlimited_5g", false),
         quarantineNewApps = sp.getBoolean("quarantine_new", false),
         blockTrackers = sp.getBoolean("block_trackers", false),
         notifyNewTrackers = sp.getBoolean("notify_new_trackers", true),
@@ -83,6 +86,7 @@ class Settings(context: Context) {
             .putFloat("plan_rupees", p.planRupees.toFloat())
             .putFloat("plan_gb_day", p.planGbPerDay.toFloat())
             .putInt("plan_days", p.planDays)
+            .putBoolean("unlimited_5g", p.unlimited5g)
             .putBoolean("quarantine_new", p.quarantineNewApps)
             .putBoolean("block_trackers", p.blockTrackers)
             .putBoolean("notify_new_trackers", p.notifyNewTrackers)

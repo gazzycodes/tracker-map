@@ -279,6 +279,7 @@ class TrackerVpnService : VpnService() {
     private fun rebuildRules() {
         val p = policy ?: return
         val prefs = graph.settings.now
+        device?.refreshTelephony(prefs.unlimited5g)
         val rules = graph.db.rules().toMutableList()
         if (prefs.blockTrackers) rules += Rule(-1, Target.AllTrackers, When.ALWAYS)
         p.book = RuleBook(rules, StoreConfig.blockingLevel, graph.db.quarantined(), overBudget(), setOf(packageName))
@@ -288,7 +289,7 @@ class TrackerVpnService : VpnService() {
     private fun overBudget(): Set<String> {
         val limits = graph.db.budgets()
         if (limits.isEmpty()) return emptySet()
-        val used = graph.db.mobileBytesByApp(todayStartMs())
+        val used = graph.db.mobileBytesByApp(todayStartMs(), count5g = !graph.settings.now.unlimited5g)
         return limits.filter { (pkg, limit) -> (used[pkg] ?: 0L) >= limit }.keys
     }
 

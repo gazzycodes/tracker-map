@@ -391,10 +391,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         else writableDatabase.insertWithOnConflict("budgets", null, ContentValues().apply { put("pkg", pkg); put("limit_bytes", limitBytes) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    /** Mobile-data bytes per app since [fromMs], counted in SQL so it stays cheap with big histories. */
-    fun mobileBytesByApp(fromMs: Long): Map<String, Long> = readableDatabase.rawQuery(
-        "SELECT pkg, SUM(up + down) FROM flows WHERE start >= ? AND net = ? AND pkg IS NOT NULL GROUP BY pkg",
-        arrayOf(fromMs.toString(), NetType.MOBILE.ordinal.toString()),
+    /**
+     * Mobile-data bytes per app since [fromMs] that the plan counts, in SQL so it stays cheap with big
+     * histories. 5G is left out when the plan has unlimited 5G.
+     */
+    fun mobileBytesByApp(fromMs: Long, count5g: Boolean = true): Map<String, Long> = readableDatabase.rawQuery(
+        "SELECT pkg, SUM(up + down) FROM flows WHERE start >= ? AND (net = ? OR net = ?) AND pkg IS NOT NULL GROUP BY pkg",
+        arrayOf(fromMs.toString(), NetType.MOBILE.ordinal.toString(), (if (count5g) NetType.MOBILE_5G else NetType.MOBILE).ordinal.toString()),
     ).use { c -> c.list { it.getString(0) to it.getLong(1) }.toMap() }
 
     fun quarantined(): Set<String> = readableDatabase.query("quarantine", null, null, null, null, null, null)

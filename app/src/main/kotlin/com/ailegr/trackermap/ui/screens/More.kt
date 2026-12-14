@@ -173,6 +173,7 @@ fun ReceiptScreen(s: ReceiptState, actions: UiActions, onBack: () -> Unit, conte
                 r.topTrackerApp?.let { KeyValue("Most tracked app", "${it.name} (${it.value})", Palette.Amber) }
                 if (r.nightConnections > 0) KeyValue("Night, screen off", "${r.nightConnections} connections", Palette.Magenta)
                 KeyValue("Mobile data", "${Format.bytes(r.mobileBytes)} · ${Format.rupees(r.mobileCost)}")
+                if (r.free5gBytes > 0) KeyValue("On 5G, not counted", Format.bytes(r.free5gBytes))
                 KeyValue("Privacy score", "${r.phoneScore}/100", Palette.grade(gradeOf(r.phoneScore)))
                 Text("Made with Tracker Map", style = Type.Mono.copy(color = Palette.Faint), modifier = Modifier.padding(top = 14.dp))
             }

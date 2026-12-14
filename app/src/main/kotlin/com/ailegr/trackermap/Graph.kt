@@ -69,7 +69,7 @@ class Graph(val context: Context) {
         }
         scope.launch(Dispatchers.IO) { catalog.refresh() }
         scope.launch {
-            settings.prefs.map { it.blockTrackers to it.quarantineNewApps }.distinctUntilChanged().drop(1).collect { notifyRulesChanged() }
+            settings.prefs.map { Triple(it.blockTrackers, it.quarantineNewApps, it.unlimited5g) }.distinctUntilChanged().drop(1).collect { notifyRulesChanged() }
         }
     }
 

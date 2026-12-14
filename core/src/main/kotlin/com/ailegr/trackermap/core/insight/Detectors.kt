@@ -416,9 +416,14 @@ object FirstContacts {
 }
 
 /** What a gigabyte of mobile data costs on the person's plan. */
-data class Plan(val rupees: Double = 299.0, val gbPerDay: Double = 2.0, val days: Int = 28) {
+data class Plan(val rupees: Double = 299.0, val gbPerDay: Double = 2.0, val days: Int = 28, val unlimited5g: Boolean = false) {
     val rupeesPerGb: Double get() = rupees / (gbPerDay * days).coerceAtLeast(0.1)
     fun cost(bytes: Long) = bytes / 1e9 * rupeesPerGb
+    /** Whether data on this network comes out of the plan's daily allowance. */
+    fun counts(net: com.ailegr.trackermap.core.model.NetType) =
+        net == com.ailegr.trackermap.core.model.NetType.MOBILE || (net == com.ailegr.trackermap.core.model.NetType.MOBILE_5G && !unlimited5g)
+    /** Mobile data the plan doesn't count: 5G on an unlimited-5G plan. */
+    fun free(net: com.ailegr.trackermap.core.model.NetType) = net.isMobile && !counts(net)
 }
 
 data class BudgetState(val packageName: String, val limitBytes: Long, val usedBytes: Long) {
@@ -428,9 +433,9 @@ data class BudgetState(val packageName: String, val limitBytes: Long, val usedBy
 
 object Budgets {
     /** Mobile data used today per app, against the limits the person set (bytes per day). */
-    fun check(limits: Map<String, Long>, flows: List<Flow>, todayStartMs: Long): List<BudgetState> =
+    fun check(limits: Map<String, Long>, flows: List<Flow>, todayStartMs: Long, plan: Plan = Plan()): List<BudgetState> =
         limits.map { (pkg, limit) ->
-            val used = flows.filter { it.packageName == pkg && it.startMs >= todayStartMs && it.net == com.ailegr.trackermap.core.model.NetType.MOBILE }
+            val used = flows.filter { it.packageName == pkg && it.startMs >= todayStartMs && plan.counts(it.net) }
                 .sumOf { it.bytes }
             BudgetState(pkg, limit, used)
         }

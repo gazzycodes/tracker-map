@@ -155,9 +155,11 @@ private fun StatsCard(s: PulseState) {
         }
         Spacer(Modifier.size(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val wifi = (s.todayBytes - s.mobileBytes).coerceAtLeast(0)
+            val wifi = (s.todayBytes - s.mobileBytes - s.free5gBytes).coerceAtLeast(0)
             Text(
-                "Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}" + if (wifi > 0) " · Wi-Fi ${Format.bytes(wifi)}" else "",
+                "Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}" +
+                    (if (s.free5gBytes > 0) " · 5G ${Format.bytes(s.free5gBytes)} not counted" else "") +
+                    if (wifi > 0) " · Wi-Fi ${Format.bytes(wifi)}" else "",
                 style = Type.Mono, modifier = Modifier.weight(1f),
             )
             if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))

@@ -1,7 +1,13 @@
 package com.ailegr.trackermap.core.model
 
-/** How the phone was online when a connection happened. Mobile data is the one that costs money. */
-enum class NetType { WIFI, MOBILE, OTHER, NONE }
+/**
+ * How the phone was online when a connection happened. Mobile data is the one that costs money.
+ * MOBILE_5G is mobile data while the phone showed 5G; many plans (Jio, Airtel and others) don't count it.
+ * New values go at the end: the database stores the position.
+ */
+enum class NetType { WIFI, MOBILE, OTHER, NONE, MOBILE_5G;
+    val isMobile: Boolean get() = this == MOBILE || this == MOBILE_5G
+}
 
 /** Permissions we care about because they expose personal data. Stored as short keys. */
 object Perm {

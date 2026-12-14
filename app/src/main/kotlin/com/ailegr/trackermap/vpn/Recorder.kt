@@ -86,7 +86,8 @@ class Recorder(
             countries = flows.mapNotNull { it.countryCode }.toSet(),
             apps = flows.mapNotNull { it.packageName }.toSet(),
             bytes = flows.sumOf { it.bytes },
-            mobileBytes = flows.filter { it.net == NetType.MOBILE }.sumOf { it.bytes },
+            mobileBytes = flows.filter { it.net.isMobile }.sumOf { it.bytes },
+            mobile5gBytes = flows.filter { it.net == NetType.MOBILE_5G }.sumOf { it.bytes },
         )
     }
 
@@ -154,7 +155,8 @@ class Recorder(
             }
         }
         today = today.copy(bytes = today.bytes + upTick + downTick,
-            mobileBytes = today.mobileBytes + if (device.net == NetType.MOBILE) upTick + downTick else 0)
+            mobileBytes = today.mobileBytes + if (device.net.isMobile) upTick + downTick else 0,
+            mobile5gBytes = today.mobile5gBytes + if (device.net == NetType.MOBILE_5G) upTick + downTick else 0)
         active.values.removeAll { it.ended && it.rowId != 0L && !it.dirty }
 
         val secs = ((nowMs - lastFlushMs).coerceIn(500, 10_000)) / 1000.0

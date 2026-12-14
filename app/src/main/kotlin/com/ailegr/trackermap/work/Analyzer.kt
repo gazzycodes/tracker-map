@@ -146,7 +146,7 @@ class Analyzer(private val graph: Graph) {
         // Data budgets: pause the app on mobile data once it used its day's allowance.
         val budgets = db.budgets()
         if (budgets.isNotEmpty()) {
-            val states = Budgets.check(budgets, db.flows(today), today)
+            val states = Budgets.check(budgets, db.flows(today), today, prefs.plan)
             val over = states.filter { it.exceeded }
             for (s in over) alerts += Budgets.alert(s, ::label, prefs.plan, today, now)
             if (over.isNotEmpty()) graph.notifyRulesChanged()

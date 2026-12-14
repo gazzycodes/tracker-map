@@ -164,6 +164,40 @@ class InsightsTest {
         assertEquals("F", dirty.grade)
     }
 
+    @Test fun unlimited5gIsShownButNotCounted() {
+        val pkg = "com.daily.app"
+        val today = day0 + 20 * D
+        val flows = listOf(
+            flow(pkg, today + H, "a.daily.com", up = 10_000_000, down = 20_000_000, net = NetType.MOBILE),
+            flow(pkg, today + 2 * H, "b.daily.com", up = 100_000_000, down = 400_000_000, net = NetType.MOBILE_5G),
+            flow(pkg, today + 3 * H, "c.daily.com", up = 1_000_000_000, net = NetType.WIFI),
+        )
+        val plain = Plan(rupees = 349.0, gbPerDay = 2.0, days = 28)
+        val free = plain.copy(unlimited5g = true)
+        assertTrue(NetType.MOBILE_5G.isMobile)
+        assertFalse(NetType.WIFI.isMobile)
+        // Without the setting, 5G is mobile data like any other.
+        assertTrue(plain.counts(NetType.MOBILE_5G))
+        assertFalse(plain.free(NetType.MOBILE_5G))
+        assertFalse(plain.counts(NetType.WIFI))
+        // With it, 5G is left out of the allowance, the rupees and the daily limits, but still shown.
+        assertFalse(free.counts(NetType.MOBILE_5G))
+        assertTrue(free.free(NetType.MOBILE_5G))
+        assertTrue(free.counts(NetType.MOBILE))
+        assertTrue(Budgets.check(mapOf(pkg to 100_000_000L), flows, today, plain)[0].exceeded)
+        assertFalse(Budgets.check(mapOf(pkg to 100_000_000L), flows, today, free)[0].exceeded)
+        assertEquals(30_000_000L, Budgets.check(mapOf(pkg to 100_000_000L), flows, today, free)[0].usedBytes)
+        val r = ReceiptBuilder.build("1 Dec", flows, ::label, ::country, free, 90) { false }
+        assertEquals(30_000_000L, r.mobileBytes)
+        assertEquals(500_000_000L, r.free5gBytes)
+        assertEquals(free.cost(30_000_000L), r.mobileCost, 1e-9)
+        val r2 = ReceiptBuilder.build("1 Dec", flows, ::label, ::country, plain, 90) { false }
+        assertEquals(530_000_000L, r2.mobileBytes)
+        assertEquals(0L, r2.free5gBytes)
+        // The database stores the position: 5G must stay after the older values.
+        assertEquals(listOf("WIFI", "MOBILE", "OTHER", "NONE", "MOBILE_5G"), NetType.entries.map { it.name })
+    }
+
     @Test fun receiptAndCrowdReport() {
         val flows = listOf(
             flow("com.a.app", day0 + H, "x.doubleclick.net", tracker = true, owner = "Google", company = "google"),

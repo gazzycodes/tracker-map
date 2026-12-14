@@ -130,6 +130,10 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         a.packageName?.let { graph.catalog.label(it) }, a.actions,
     )
 
+    /** Today's mobile data that the plan counts: 5G is left out on an unlimited-5G plan. */
+    private fun counted(t: com.ailegr.trackermap.vpn.Today) =
+        if (graph.settings.now.unlimited5g) t.mobileBytes - t.mobile5gBytes else t.mobileBytes
+
     private fun updatePulse() {
         val s = graph.live.snapshot.value
         val intel = graph.intelOrEmpty
@@ -141,8 +145,9 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             vpnProblem = s.error.takeIf { s.status == VpnStatus.ERROR },
             connections = t.connections, trackers = t.trackers, blocked = t.blocked,
             companies = t.companies.size, countries = t.countries.size, apps = t.apps.size,
-            upRate = s.upRate, downRate = s.downRate, todayBytes = t.bytes, mobileBytes = t.mobileBytes,
-            mobileCost = Format.rupees(graph.settings.now.plan.cost(t.mobileBytes)),
+            upRate = s.upRate, downRate = s.downRate, todayBytes = t.bytes,
+            mobileBytes = counted(t), free5gBytes = t.mobileBytes - counted(t),
+            mobileCost = Format.rupees(graph.settings.now.plan.cost(counted(t))),
             dailyPlanBytes = (graph.settings.now.planGbPerDay * 1e9).toLong(),
             phoneScore = _pulse.value.phoneScore,
             arcs = s.arcs,
@@ -296,7 +301,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             val c = changes[v.versionName]
             VersionUi(v.versionName, Format.minutesAgo(now, v.sinceMs), c?.newTrackerCompanies.orEmpty(), c?.goneTrackerCompanies.orEmpty())
         }
-        val mobile = flows.filter { it.net == NetType.MOBILE }.sumOf { it.bytes }
+        val plan = graph.settings.now.plan
+        val mobile = flows.filter { plan.counts(it.net) }.sumOf { it.bytes }
         _detail.value = AppDetailState(
             pkg = pkg, label = graph.catalog.label(pkg), versionName = info?.versionName ?: "",
             installedText = info?.let { "Installed " + Format.minutesAgo(now, it.firstInstallMs) } ?: "",
@@ -304,7 +310,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             permissions = info?.permissions?.map(Perm::label)?.sorted().orEmpty(),
             nightUpload = flows.filter { !it.screenOn }.sumOf { it.bytesUp },
             totalUp = flows.sumOf { it.bytesUp }, totalDown = flows.sumOf { it.bytesDown },
-            mobileCost = Format.rupees(graph.settings.now.plan.cost(mobile)),
+            mobileCost = Format.rupees(plan.cost(mobile)),
             controls = AppControls(
                 blockedAlways = appRule(When.ALWAYS), blockedMobile = appRule(When.ON_MOBILE), blockedScreenOff = appRule(When.SCREEN_OFF),
                 quarantined = pkg in db.quarantined(), budgetMb = ((db.budgets()[pkg] ?: 0L) / 1_000_000).toInt(),
@@ -322,6 +328,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             blockQuic = p.blockQuic, blockTrackers = p.blockTrackers,
             fullBlockingAvailable = StoreConfig.blockingLevel == BlockingLevel.FULL,
             quarantineNewApps = p.quarantineNewApps, planRupees = p.planRupees, planGbPerDay = p.planGbPerDay, planDays = p.planDays,
+            unlimited5g = p.unlimited5g,
+            phoneAccess = app.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == android.content.pm.PackageManager.PERMISSION_GRANTED,
             notifyNewTrackers = p.notifyNewTrackers, notifyNight = p.notifyNight, notifySafety = p.notifySafety,
             crowdOptIn = p.crowdOptIn, crowdServer = p.crowdServer, capturePcap = p.capturePcap,
             desktopServer = p.desktopServer,
@@ -443,7 +451,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         graph.settings.update {
             it.copy(
                 blockQuic = n.blockQuic, blockTrackers = n.blockTrackers && n.fullBlockingAvailable, quarantineNewApps = n.quarantineNewApps,
-                planRupees = n.planRupees, planGbPerDay = n.planGbPerDay, planDays = n.planDays,
+                planRupees = n.planRupees, planGbPerDay = n.planGbPerDay, planDays = n.planDays, unlimited5g = n.unlimited5g,
                 notifyNewTrackers = n.notifyNewTrackers, notifyNight = n.notifyNight, notifySafety = n.notifySafety,
                 crowdOptIn = n.crowdOptIn, crowdServer = n.crowdServer.trim(), capturePcap = n.capturePcap, desktopServer = n.desktopServer,
             )
@@ -453,6 +461,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             viewModelScope.launch { delay(1_200); TrackerVpnService.start(app) }
         }
     }
+
+    override fun phoneAccessChanged() { graph.notifyRulesChanged(); refreshSettings() }
 
     override fun clearHistory() = io { db.clearHistory(); graph.live.clearFeed(); refreshSlow() }.let { }
 

@@ -18,7 +18,10 @@ data class Today(
     val countries: Set<String> = emptySet(),
     val apps: Set<String> = emptySet(),
     val bytes: Long = 0,
+    /** All mobile data, 5G included. */
     val mobileBytes: Long = 0,
+    /** The part of [mobileBytes] used on 5G. */
+    val mobile5gBytes: Long = 0,
 )
 
 data class LiveSnapshot(

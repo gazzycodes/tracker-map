@@ -32,6 +32,8 @@ interface UiActions {
     fun hidePrivateDnsNote()
     fun setNightAuto(on: Boolean)
     fun setQuietHours(fromHour: Int, toHour: Int)
+    /** Phone access was just allowed or refused. */
+    fun phoneAccessChanged()
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }
@@ -58,6 +60,7 @@ open class NoActions : UiActions {
     override fun openSystemSettings(which: SystemScreen, pkg: String?) {}
     override fun updateSettings(change: (SettingsState) -> SettingsState) {}
     override fun clearHistory() {}
+    override fun phoneAccessChanged() {}
     override fun finishOnboarding() {}
     override fun hidePrivateDnsNote() {}
     override fun setNightAuto(on: Boolean) {}

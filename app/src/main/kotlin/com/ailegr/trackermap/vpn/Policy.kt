@@ -42,7 +42,7 @@ class Policy(private val graph: Graph, private val device: DeviceState) : FlowPo
             // "Block all trackers" must not cut Chrome off from Google search or WhatsApp from Meta.
             isTracker = com.ailegr.trackermap.core.intel.FirstParty.isTracker(pkg, t?.isTracking == true, t?.company?.id),
             onWifi = device.net == NetType.WIFI,
-            onMobile = device.net == NetType.MOBILE,
+            onMobile = device.net.isMobile,
             screenOn = device.screenOn,
         )
     }

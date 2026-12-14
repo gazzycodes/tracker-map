@@ -51,6 +51,21 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                 PlanChoices("Days", listOf(28.0, 30.0, 56.0, 84.0), s.planDays.toDouble(), { "${it.toInt()}" }) { v -> set { it.copy(planDays = v.toInt()) } }
                 val perGb = s.planRupees / (s.planGbPerDay * s.planDays).coerceAtLeast(0.1)
                 KeyValue("So 1 GB costs you", Format.rupees(perGb), Palette.Amber)
+                val askPhone = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+                ) { actions.phoneAccessChanged() }
+                ToggleRow(
+                    "My plan has unlimited 5G",
+                    "Data used while your phone shows 5G is shown on its own and not counted against your daily data or in rupees. Works with any SIM company.",
+                    s.unlimited5g,
+                ) { v ->
+                    set { it.copy(unlimited5g = v) }
+                    if (v && !s.phoneAccess) askPhone.launch(android.Manifest.permission.READ_PHONE_STATE)
+                }
+                if (s.unlimited5g && !s.phoneAccess) {
+                    Text("Allow phone access so Tracker Map can tell 5G from 4G. Until then all mobile data counts.", color = Palette.Amber, fontSize = 12.sp, lineHeight = 16.sp)
+                    ActionButton("Allow phone access") { askPhone.launch(android.Manifest.permission.READ_PHONE_STATE) }
+                }
             }
         }
 

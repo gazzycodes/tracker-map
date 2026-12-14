@@ -79,6 +79,8 @@ data class Receipt(
     val nightConnections: Int,
     val mobileBytes: Long,
     val mobileCost: Double,
+    /** Mobile data on 5G that the plan doesn't count (unlimited 5G). */
+    val free5gBytes: Long = 0,
     val totalBytes: Long,
     val phoneScore: Int,
 ) {
@@ -114,7 +116,8 @@ object ReceiptBuilder {
         val companies = flows.groupBy { it.owner }.mapValues { e -> e.value.size.toLong() }
         val countries = flows.mapNotNull { it.countryCode }.groupingBy { it }.eachCount()
         val trackerByApp = flows.filter { it.isTracker && it.packageName != null }.groupingBy { it.packageName!! }.eachCount()
-        val mobile = flows.filter { it.net == NetType.MOBILE }.sumOf { it.bytes }
+        val mobile = flows.filter { plan.counts(it.net) }.sumOf { it.bytes }
+        val free5g = flows.filter { plan.free(it.net) }.sumOf { it.bytes }
         return Receipt(
             dateLabel = dateLabel,
             connections = flows.size,
@@ -129,6 +132,7 @@ object ReceiptBuilder {
             nightConnections = flows.count { !it.screenOn && isNight(it) },
             mobileBytes = mobile,
             mobileCost = plan.cost(mobile),
+            free5gBytes = free5g,
             totalBytes = flows.sumOf { it.bytes },
             phoneScore = phoneScore,
         )

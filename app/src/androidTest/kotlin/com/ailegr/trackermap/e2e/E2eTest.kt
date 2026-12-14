@@ -439,6 +439,57 @@ class E2eTest {
         expectAllowed("after the busy run")
     }
 
+    @Test fun t21_unlimited5gIsShownButNotCounted() {
+        H.ensureOn()
+        val hasWifi = wifiAvailable()
+        // A real phone-access grant, so the real 5G watch starts on this Android version without crashing.
+        sh("pm grant ${H.ctx.packageName} android.permission.READ_PHONE_STATE")
+        graph.settings.update { it.copy(unlimited5g = true) }
+        com.ailegr.trackermap.vpn.DeviceState.forced5g = true // emulators can't show 5G
+        try {
+            if (hasWifi) setWifi(false)
+            assumeTrue("emulator has no mobile data network", H.net() == NetType.MOBILE)
+            Thread.sleep(2_000)
+            assertTrue("monitoring stopped after turning on unlimited 5G", H.vpnOn && H.systemVpnUp())
+            // 1. Traffic on 5G is recorded as 5G and shown apart.
+            val since = System.currentTimeMillis()
+            val t0 = graph.live.snapshot.value.today
+            var r = traffic(listOf(download))
+            if (r.ok.isEmpty()) { Thread.sleep(5_000); r = traffic(listOf(download)) }
+            assertTrue("download failed on 5G: ${r.failed}", r.ok.isNotEmpty())
+            waitUntil("5G data counted apart", 15_000) { graph.live.snapshot.value.today.mobile5gBytes > t0.mobile5gBytes + 300_000 }
+            waitForFlows(since, "a flow saved as 5G", timeoutMs = 30_000) { fs -> fs.any { it.net == NetType.MOBILE_5G && it.bytes > 300_000 } }
+            H.launch()
+            tab("Pulse")
+            find("not counted", 15_000)
+            // 2. "Block on mobile data" still covers 5G.
+            openDetail()
+            H.toggle("Block on mobile data", "rule saved") { rulesFor(When.ON_MOBILE) }
+            expectBlocked("Block on mobile data, on 5G")
+            openDetail()
+            H.toggle("Block on mobile data", "rule removed") { !rulesFor(When.ON_MOBILE) }
+            expectAllowed("after removing the mobile rule, on 5G")
+            // 3. A daily limit ignores free 5G, and counts it again once the setting is off.
+            graph.db.setBudget(TT, 50_000_000L)
+            val now = System.currentTimeMillis()
+            graph.db.saveFlows(listOf(Flow(0, H.ttUid, TT, now - 60_000, now - 59_000, "used-on-5g.test", "192.0.2.1", 443, 6, null, 0,
+                "Test", null, null, false, 1_000_000, 59_000_000, true, NetType.MOBILE_5G, false)), listOf(null))
+            graph.notifyRulesChanged()
+            Thread.sleep(1_500)
+            expectAllowed("60 MB on free 5G against a 50 MB limit")
+            graph.settings.update { it.copy(unlimited5g = false) }
+            Thread.sleep(1_500)
+            expectBlocked("60 MB on 5G against a 50 MB limit, 5G counted")
+        } finally {
+            graph.db.setBudget(TT, null)
+            graph.settings.update { it.copy(unlimited5g = false) }
+            com.ailegr.trackermap.vpn.DeviceState.forced5g = null
+            graph.notifyRulesChanged()
+            if (hasWifi) setWifi(true)
+        }
+        expectAllowed("after the 5G test")
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()
