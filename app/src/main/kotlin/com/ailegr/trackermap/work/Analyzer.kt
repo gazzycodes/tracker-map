@@ -59,8 +59,11 @@ class Analyzer(private val graph: Graph) {
         val current = graph.catalog.refresh()
         for (a in current.values) {
             val old = before[a.packageName]
+            // Removed and installed again before we noticed the removal (or while monitoring was off):
+            // a newer install time means it's a fresh install, which quarantine must catch too.
+            val reinstalled = old != null && a.firstInstallMs > old.firstInstallMs + 1_000
             when {
-                old == null -> {
+                old == null || reinstalled -> {
                     db.addVersion(AppVersion(a.packageName, a.versionCode, a.versionName, if (firstRun) a.lastUpdateMs else maxOf(a.firstInstallMs, now - 60_000)))
                     if (!firstRun && !a.isSystem && graph.settings.now.quarantineNewApps && a.packageName != graph.context.packageName) {
                         db.setQuarantine(a.packageName, true, now)
@@ -78,7 +81,7 @@ class Analyzer(private val graph: Graph) {
                 old.versionCode != a.versionCode ->
                     db.addVersion(AppVersion(a.packageName, a.versionCode, a.versionName, maxOf(a.lastUpdateMs, now - 10 * 60_000)))
             }
-            if (old != null && !firstRun) {
+            if (old != null && !reinstalled && !firstRun) {
                 for (p in a.permissions - old.permissions) db.addGrant(PermissionGrant(a.packageName, p, now))
             }
             if (old != a) db.saveApp(a)

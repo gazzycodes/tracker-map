@@ -151,7 +151,9 @@ class E2eTest {
         if (hasWifi) {
             setWifi(true)
             val t1 = graph.live.snapshot.value.today
-            val r2 = traffic(listOf(download))
+            var r2 = traffic(listOf(download))
+            // Same as on mobile: right after Wi-Fi comes back the network can still be settling.
+            if (r2.ok.isEmpty()) { Thread.sleep(5_000); r2 = traffic(listOf(download)) }
             assertTrue("download failed on Wi-Fi after switching: ${r2.failed}", r2.ok.isNotEmpty())
             waitUntil("Wi-Fi data counted", 15_000) { graph.live.snapshot.value.today.bytes > t1.bytes + 300_000 }
             val grew = graph.live.snapshot.value.today.mobileBytes - t1.mobileBytes
