@@ -138,7 +138,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
      * Data the plan counted earlier in the current allowance, before today (a monthly plan only).
      * Read once from the database when the period, the day or the 5G setting changes.
      */
-    @Volatile private var earlierInPeriod: Pair<String, Long> = "" to 0L
+    // Nullable: the view model's init runs updatePulse before this line's own initializer would.
+    @Volatile private var earlierInPeriod: Pair<String, Long>? = null
 
     private fun earlierInPeriodBytes(plan: com.ailegr.trackermap.core.insight.Plan): Long {
         if (plan.kind != com.ailegr.trackermap.core.insight.PlanKind.PER_MONTH) return 0
@@ -148,15 +149,17 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val to = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
         val key = "$from|$to|${plan.unlimited5g}"
         val cached = earlierInPeriod
-        if (cached.first == key) return cached.second
-        earlierInPeriod = key to cached.second.takeIf { cached.first.startsWith("$from|") && cached.first.endsWith("|${plan.unlimited5g}") }.let { it ?: 0L }
+        if (cached?.first == key) return cached.second
+        // Until the database answers, keep the last figure for the same period so the ring doesn't jump.
+        val keep = cached?.takeIf { it.first.startsWith("$from|") && it.first.endsWith("|${plan.unlimited5g}") }?.second ?: 0L
+        earlierInPeriod = key to keep
         viewModelScope.launch(Dispatchers.IO) {
             val nets = NetType.entries.filter { plan.counts(it) }
             val bytes = runCatching { if (to > from) graph.db.bytesOn(nets, from, to) else 0L }.getOrDefault(0L)
             earlierInPeriod = key to bytes
             withContext(Dispatchers.Main) { updatePulse() }
         }
-        return earlierInPeriod.second
+        return keep
     }
 
     private fun updatePulse() {
