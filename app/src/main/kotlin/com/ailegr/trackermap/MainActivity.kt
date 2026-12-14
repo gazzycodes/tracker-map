@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (TrackerMapApp.graph.settings.now.setupDone) askForNotifications() // new installs are asked during setup
         handle(intent)
         resumeMonitoring()
         setContent {
@@ -81,6 +80,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            // New installs are asked during setup; once setup is done or skipped, ask anyone who still hasn't allowed it,
+            // since alerts and the status notification depend on it.
+            LaunchedEffect(setupDone) { if (setupDone) askForNotifications() }
             LaunchedEffect(model) { pendingApp?.let { model.openApp(it); pendingApp = null } }
 
             BackHandler(enabled = nav.canGoBack(detail != null)) { nav.back(model, detail != null) }

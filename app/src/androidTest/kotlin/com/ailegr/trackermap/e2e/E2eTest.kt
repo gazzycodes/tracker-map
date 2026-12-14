@@ -117,6 +117,7 @@ class E2eTest {
             assertEquals("Not sure should mean an unlimited plan", com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED, graph.settings.now.planKind)
             H.tapExact("Done")
             waitUntil("setup finished", 5_000) { graph.settings.now.setupDone }
+            H.answerSystemDialogs(4_000) // a fresh install that skipped the notification button is asked now
             graph.settings.update { it.copy(planKind = before.planKind) }
         }
         find("Tracker Map", scroll = false)

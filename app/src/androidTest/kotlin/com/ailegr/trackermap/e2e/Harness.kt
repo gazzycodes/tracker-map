@@ -258,9 +258,14 @@ object H {
         launch()
         tapExact("Skip setup")
         waitUntil("setup skipped", 5_000) { graph.settings.now.setupDone }
+        answerSystemDialogs(3_000) // the app asks for notifications once setup ends
     }
 
-    fun ensureOn() { if (!vpnOn || !systemVpnUp()) onboardAndTurnOn() else skipSetupIfShown() }
+    fun ensureOn() {
+        if (!vpnOn || !systemVpnUp()) onboardAndTurnOn() else skipSetupIfShown()
+        // A permission question left on screen by an earlier test would cover the app.
+        if (device.hasObject(By.pkg(Pattern.compile(".*permissioncontroller.*")))) answerSystemDialogs(2_000)
+    }
 
     /** Taps the element whose whole text is exactly this, for buttons whose words also appear inside longer text. */
     fun tapExact(text: String, timeoutMs: Long = 8_000) {
