@@ -182,7 +182,7 @@ class Recorder(
             id = a.rowId, uid = s.uid, packageName = a.pkg, startMs = s.startedAtMs,
             endMs = if (a.ended) a.endMs else nowMs, host = a.host, ip = if (ipKnown) s.dst.toString() else "",
             port = s.dstPort, protocol = s.protocol, countryCode = d.countryCode, asn = d.asn, owner = d.owner,
-            companyId = d.companyId, category = d.category, isTracker = d.isTracker, bytesUp = a.up, bytesDown = a.down,
+            companyId = d.companyId, category = d.category, isTracker = com.ailegr.trackermap.core.intel.FirstParty.isTracker(a.pkg, d), bytesUp = a.up, bytesDown = a.down,
             screenOn = a.screenOn, net = a.net, blocked = a.blocked, randomName = d.randomName, stalkerware = d.stalkerware != null,
         )
     }

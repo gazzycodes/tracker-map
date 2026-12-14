@@ -59,6 +59,13 @@ class Graph(val context: Context) {
             android.util.Log.i("TrackerMap", "offline data: ${i.trackers.companies.size} tracker companies, ${i.land.size} land dots, home=${i.homeCountry}")
             intelCache = i
             intelReady.complete(i)
+            // Once per data or rules version: bring saved history up to date (see Db.retagHistory).
+            val upkeep = context.getSharedPreferences("upkeep", android.content.Context.MODE_PRIVATE)
+            if (i.trackers.companies.isNotEmpty() && upkeep.getInt("retag", 0) < RETAG_VERSION) {
+                runCatching { db.retagHistory(i) }
+                    .onSuccess { upkeep.edit().putInt("retag", RETAG_VERSION).apply(); android.util.Log.i("TrackerMap", "history brought up to date") }
+                    .onFailure { e -> android.util.Log.e("TrackerMap", "could not update history", e) }
+            }
         }
         scope.launch(Dispatchers.IO) { catalog.refresh() }
         scope.launch {
@@ -104,3 +111,6 @@ class Graph(val context: Context) {
         return Intel.loadDir(dir)
     }
 }
+
+/** Raise when Db.retagHistory should run again over saved history (new offline data or tracker rules). */
+private const val RETAG_VERSION = 1

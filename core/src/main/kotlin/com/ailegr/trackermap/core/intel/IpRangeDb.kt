@@ -120,6 +120,17 @@ class IpIntel(
             60068, 212238,              // CDN77 / Datacamp
         )
 
+        /**
+         * Networks that only one company uses for its own services, mapped to that company in the
+         * tracker list. Clouds and CDNs that host other people's servers (AWS, Cloudflare, Akamai) are left out.
+         */
+        val ASN_COMPANY: Map<Int, String> = mapOf(
+            15169 to "google", 36040 to "google", 19527 to "google", 43515 to "google",
+            32934 to "meta", 63293 to "meta",
+            8075 to "microsoft", 8068 to "microsoft", 3598 to "microsoft",
+            714 to "apple", 6185 to "apple",
+        )
+
         /** Big networks named the way people know them. */
         val WELL_KNOWN_ASNS: Map<Int, String> = mapOf(
             15169 to "Google", 396982 to "Google Cloud", 36040 to "YouTube (Google)", 19527 to "Google",

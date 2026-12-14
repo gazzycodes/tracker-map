@@ -1,9 +1,11 @@
 package com.ailegr.trackermap.core
 
 import com.ailegr.trackermap.core.intel.Domains
+import com.ailegr.trackermap.core.intel.FirstParty
 import com.ailegr.trackermap.core.intel.Intel
 import com.ailegr.trackermap.core.net.IpAddr
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -84,6 +86,36 @@ class IntelTest {
             assertTrue(!hetzner.edge)
             assertEquals("DE", hetzner.countryCode)
         } finally { intel.homeCountry = home }
+    }
+
+    @Test fun oneCompanyOneName() {
+        // WhatsApp seen by name (whatsapp.net) and by bare address (Private DNS hides the name) is one company.
+        val named = intel.describe("media-ccu2-2.cdn.whatsapp.net", IpAddr.parse("57.144.143.32"))
+        val bare = intel.describe(null, IpAddr.parse("57.144.81.33"))
+        val bareV6 = intel.describe(null, IpAddr.parse("2a03:2880:f31f:120:face:b00c:0:167"))
+        assertEquals("meta", named.companyId)
+        assertEquals(named.companyId, bare.companyId)
+        assertEquals(named.owner, bare.owner)
+        assertEquals(named.owner, bareV6.owner)
+        assertEquals("Google", intel.describe(null, IpAddr.parse("2404:6800:4013:802::71")).owner)
+        // A cloud that hosts other people's servers is not one company.
+        assertNull(intel.describe(null, IpAddr.parse("1.1.1.1")).companyId)
+    }
+
+    @Test fun aMakersOwnServicesAreNotTrackersForItsApps() {
+        val google = intel.describe("www.google.com", IpAddr.parse("142.250.183.2"))
+        assertTrue(google.isTracker) // listed as advertising...
+        assertFalse(FirstParty.isTracker("com.android.chrome", google)) // ...but Chrome is Google's own app
+        assertFalse(FirstParty.isTracker("com.google.android.dialer", google))
+        assertFalse(FirstParty.isTracker("com.google.android.gms", google))
+        assertTrue(FirstParty.isTracker("com.strava", google)) // for anyone else it is tracking
+        assertTrue(FirstParty.isTracker(null, google))
+        val fb = intel.describe("graph.facebook.com", null)
+        assertFalse(FirstParty.isTracker("com.whatsapp", fb))
+        assertFalse(FirstParty.isTracker("com.instagram.android", fb))
+        assertTrue(FirstParty.isTracker("com.spotify.music", fb))
+        assertTrue(FirstParty.isTracker("com.google.android.youtube", fb)) // Google's app reaching Meta is third party
+        assertNull(FirstParty.makerOf("com.googlex.fake"))
     }
 
     @Test fun stalkerware() {

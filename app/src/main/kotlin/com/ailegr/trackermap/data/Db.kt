@@ -222,6 +222,61 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         }
 
     // ---------------------------------------------------------------------------------------------
+    /**
+     * Works out company, country and tracker status again for everything already saved, with the
+     * offline data and rules of this version. Older versions saved a registry country for Google's and
+     * Meta's addresses (Australia, Ireland), named one company two ways, and counted a maker's own
+     * services as trackers; without this the history would keep showing that.
+     * Runs in small batches so new connections can still be saved meanwhile.
+     */
+    fun retagHistory(intel: com.ailegr.trackermap.core.intel.Intel) {
+        val db = writableDatabase
+        fun describe(pkg: String?, host: String?, ip: String?): Pair<com.ailegr.trackermap.core.intel.Destination, Boolean> {
+            val addr = ip?.takeIf { it.isNotEmpty() }?.let { com.ailegr.trackermap.core.net.IpAddr.parse(it) }
+            val d = intel.describe(host, addr)
+            return d to com.ailegr.trackermap.core.intel.FirstParty.isTracker(pkg, d)
+        }
+        var lastId = 0L
+        while (true) {
+            val rows = db.query("flows", arrayOf("id", "pkg", "host", "ip"), "id>?", arrayOf(lastId.toString()), null, null, "id", "2000").use { c ->
+                c.list { Triple(it.getLong(0), it.str(1), it.str(2) to it.str(3)) }
+            }
+            if (rows.isEmpty()) break
+            db.beginTransaction()
+            try {
+                for ((id, pkg, hostIp) in rows) {
+                    val (d, tracker) = describe(pkg, hostIp.first, hostIp.second)
+                    val cv = ContentValues(5).apply {
+                        put("cc", d.countryCode); put("owner", d.owner); put("company", d.companyId)
+                        put("category", d.category); put("tracker", tracker.int)
+                    }
+                    db.update("flows", cv, "id=?", arrayOf(id.toString()))
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
+            }
+            lastId = rows.last().first
+        }
+        val contacts = db.query("contacts", arrayOf("pkg", "domain"), null, null, null, null, null).use { c ->
+            c.list { it.getString(0) to it.getString(1) }
+        }
+        db.beginTransaction()
+        try {
+            for ((pkg, domain) in contacts) {
+                val isIp = com.ailegr.trackermap.core.net.IpAddr.parse(domain) != null
+                val (d, tracker) = describe(pkg, if (isIp) null else domain, if (isIp) domain else null)
+                val cv = ContentValues(3).apply { put("owner", d.owner); put("cc", d.countryCode); put("tracker", tracker.int) }
+                db.update("contacts", cv, "pkg=? AND domain=?", arrayOf(pkg, domain))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    private fun Cursor.str(i: Int): String? = if (isNull(i)) null else getString(i)
+
     // First contacts
 
     /** Records an (app, domain) pair; returns true if it was never seen before. */

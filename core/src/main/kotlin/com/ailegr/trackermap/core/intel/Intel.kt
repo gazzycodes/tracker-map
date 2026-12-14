@@ -51,13 +51,17 @@ class Intel(
         val cc = if (edge) homeCountry else ip?.let { ipIntel.country(it) }
         val netOwner = ipIntel.networkOwner(asn)
         val stalk = stalkerware.byHost(host) ?: ip?.let { stalkerware.byIp(it.toString()) }
-        val owner = tracker?.company?.name
+        // A company that runs its own network: its addresses belong to it even when the app hid the name,
+        // so a bare Meta address and whatsapp.net show as the same company, not two.
+        val companyId = tracker?.company?.id ?: IpIntel.ASN_COMPANY[asn]
+        val owner = companyId?.let { COMPANY_NAMES[it] }
+            ?: tracker?.company?.name
             ?: host?.let { KNOWN_FIRST_PARTY[Domains.registrable(it)] }
             ?: netOwner
             ?: host?.let { Domains.registrable(it) }
             ?: "Unknown"
         val random = host != null && tracker == null && !Domains.onSharedHosting(host) && Domains.randomness(host) >= 0.55
-        return Destination(host, ip, owner, tracker?.company?.id, tracker, cc, asn, netOwner, stalk, random, edge)
+        return Destination(host, ip, owner, companyId, tracker, cc, asn, netOwner, stalk, random, edge)
     }
 
     companion object {
@@ -94,6 +98,11 @@ class Intel(
         }
 
         /** Services people recognise by name even though they are not trackers. */
+        /** One name per big company, however it was recognised (tracker list, own domain or own network). */
+        val COMPANY_NAMES = mapOf(
+            "google" to "Google", "meta" to "Meta (Facebook)", "microsoft" to "Microsoft", "apple" to "Apple",
+        )
+
         val KNOWN_FIRST_PARTY = mapOf(
             "google.com" to "Google", "googleapis.com" to "Google", "gstatic.com" to "Google",
             "googleusercontent.com" to "Google", "youtube.com" to "YouTube (Google)", "ytimg.com" to "YouTube (Google)",
@@ -114,4 +123,30 @@ class Intel(
             "reddit.com" to "Reddit", "github.com" to "GitHub", "openai.com" to "OpenAI", "anthropic.com" to "Anthropic",
         )
     }
+}
+
+/**
+ * An app talking to its own maker is the app working, not tracking: Chrome or Google Phone reaching
+ * google.com, WhatsApp reaching Meta. Tracking is a third party collecting data, so a maker's own
+ * services don't count as trackers for that maker's apps.
+ */
+object FirstParty {
+    private val PREFIXES = listOf(
+        "com.google." to "google", "com.android.chrome" to "google", "com.android.vending" to "google",
+        "com.chrome." to "google", "com.facebook." to "meta", "com.instagram." to "meta", "com.whatsapp" to "meta",
+        "com.meta." to "meta", "com.oculus." to "meta", "com.microsoft." to "microsoft", "com.skype." to "microsoft",
+        "com.linkedin." to "microsoft", "com.apple." to "apple",
+    )
+
+    /** The tracker-list company that makes [pkg], when it is one of the big companies we know. */
+    fun makerOf(pkg: String?): String? {
+        if (pkg == null) return null
+        return PREFIXES.firstOrNull { (p, _) -> pkg == p.trimEnd('.') || pkg.startsWith(p) }?.second
+    }
+
+    /** True when [d] is tracking for the app [pkg]: a tracking service run by someone other than the app's maker. */
+    fun isTracker(pkg: String?, d: Destination): Boolean = isTracker(pkg, d.isTracker, d.companyId)
+
+    fun isTracker(pkg: String?, tracking: Boolean, companyId: String?): Boolean =
+        tracking && (companyId == null || makerOf(pkg) != companyId)
 }
