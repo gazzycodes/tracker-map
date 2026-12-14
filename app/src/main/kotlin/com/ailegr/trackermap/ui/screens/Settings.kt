@@ -53,7 +53,8 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                 )
                 Text("My data limit is", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                 // Short labels so all three fit on the narrowest phone without scrolling sideways.
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill("Per day", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
                     Pill("Per month", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
                     Pill("Unlimited", s.planKind == PlanKind.UNLIMITED) { set { it.copy(planKind = PlanKind.UNLIMITED) } }

@@ -46,7 +46,7 @@ object Share {
             Triple(nf.format(r.blocked), "blocked", magenta),
             Triple("${r.phoneScore}", "privacy score", cyan),
         )
-        val colW = inner / 2 - 20
+        val colW = inner / 2 - 44
         rows += { c, y ->
             for ((i, s) in stats.withIndex()) {
                 val x = PAD + (i % 2) * (inner / 2)

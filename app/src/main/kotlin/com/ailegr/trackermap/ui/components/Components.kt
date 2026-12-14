@@ -162,7 +162,7 @@ fun Pill(text: String, selected: Boolean, color: Color = Palette.Cyan, onClick: 
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 7.dp),
     ) {
-        Text(text, color = if (selected) color else Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(text, color = if (selected) color else Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -184,7 +184,8 @@ fun ActionButton(text: String, color: Color = Palette.Cyan, filled: Boolean = fa
 @Composable
 fun KeyValue(key: String, value: String, valueColor: Color = Palette.Text) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(key, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp))
+        // The value is measured first and keeps its full width; a long label wraps instead of cutting the number short.
+        Text(key, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Text(value, color = valueColor, style = Type.Mono.copy(fontSize = 13.sp, color = valueColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

@@ -155,10 +155,12 @@ private fun StatsCard(s: PulseState) {
             }
         }
         Spacer(Modifier.size(12.dp))
+        // The data line gets the full width; blocked and score sit on their own line so nothing is squeezed on narrow phones.
+        Text(dataLine(s), style = Type.Mono)
+        Spacer(Modifier.size(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(dataLine(s), style = Type.Mono, modifier = Modifier.weight(1f))
             if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.weight(1f))
             Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
         }
     }
