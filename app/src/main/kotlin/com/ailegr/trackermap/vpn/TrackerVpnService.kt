@@ -341,6 +341,7 @@ class TrackerVpnService : VpnService() {
         device?.stop(); device = null
         runCatching { tun?.close() }; tun = null
         graph.live.setStatus(VpnStatus.OFF)
+        graph.notifier.forgetStatus()
     }
 
     override fun onRevoke() {

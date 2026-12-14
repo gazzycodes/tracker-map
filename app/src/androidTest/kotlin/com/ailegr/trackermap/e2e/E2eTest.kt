@@ -123,7 +123,8 @@ class E2eTest {
         find("Tracker Map", scroll = false)
         assertTrue("power button should say monitoring is on", H.device.wait(Until.hasObject(By.desc("Monitoring on")), 10_000))
         val nm = H.ctx.getSystemService(NotificationManager::class.java)
-        assertTrue("status notification missing", nm.activeNotifications.any { it.id == Notifier.STATUS_ID })
+        // Notifications were only just allowed at the end of setup: the status one follows within its 30-second update.
+        waitUntil("status notification shown", 40_000) { nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
         assertTrue("land should be drawn on the globe", graph.intelOrEmpty.land.size > 1000)
     }
 

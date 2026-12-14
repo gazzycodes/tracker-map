@@ -512,7 +512,12 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         _detail.value?.takeIf { it.pkg == pkg }?.let { d -> _detail.value = d.copy(controls = d.controls.copy(alertsMuted = muted)) }
     }
 
-    override fun screenResumed() = refreshSettings()
+    override fun screenResumed() {
+        refreshSettings()
+        // Just allowed notifications? Show the status one now rather than at its next 30-second update.
+        if (graph.live.snapshot.value.status == com.ailegr.trackermap.vpn.VpnStatus.ON &&
+            androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled()) graph.notifier.repostStatus()
+    }
 
     override fun finishSetup() = graph.settings.update { it.copy(setupDone = true) }
 

@@ -36,8 +36,18 @@ class Notifier(private val context: Context) {
     }
 
     fun updateStatus(service: TrackerVpnService, text: String, sub: String?) {
-        nm.notify(STATUS_ID, statusNotification(service, text, sub))
+        val n = statusNotification(service, text, sub)
+        lastStatus = n
+        nm.notify(STATUS_ID, n)
     }
+
+    @Volatile private var lastStatus: android.app.Notification? = null
+
+    /** Shows the status notification again, e.g. right after the person allows notifications, instead of up to 30 s later. */
+    fun repostStatus() { lastStatus?.let { runCatching { nm.notify(STATUS_ID, it) } } }
+
+    /** Forgets the status text once monitoring stops, so it isn't shown again by mistake. */
+    fun forgetStatus() { lastStatus = null }
 
     /** Says that monitoring stopped without the person turning it off (e.g. another VPN took over). */
     fun postStopped(title: String, body: String) {
