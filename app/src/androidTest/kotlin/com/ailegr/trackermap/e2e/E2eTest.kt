@@ -367,7 +367,13 @@ class E2eTest {
         }
         if (off == null) { H.dump("notification-shade"); throw AssertionError("No \"Turn off\" button on the status notification") }
         H.click(By.text(Pattern.compile("(?i)turn off"))) // the notification redraws its numbers; tap by position
-        waitUntil("off from the notification", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+        // A tap while the shade is still sliding open can miss; a person would tap again.
+        val gone = runCatching { waitUntil("off from the notification", 8_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() } }.isSuccess
+        if (!gone) {
+            H.log("first Turn off tap didn't take; tapping again")
+            H.device.wait(Until.findObject(By.text(Pattern.compile("(?i)turn off"))), 3_000)?.let { H.click(By.text(Pattern.compile("(?i)turn off"))) }
+            waitUntil("off from the notification", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+        }
         sh("cmd statusbar collapse")
         // And on again with the power button in the app.
         H.launch(); H.scrollToTop()
