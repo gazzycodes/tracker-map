@@ -501,6 +501,46 @@ class E2eTest {
         expectAllowed("after the 5G test")
     }
 
+    @Test fun t22_dataPlanAnywhere() {
+        H.ensureOn()
+        val before = graph.settings.now
+        val zone = java.time.ZoneId.systemDefault()
+        val yesterday = java.time.LocalDate.now(zone).minusDays(1)
+        try {
+            // A monthly plan in dollars that started again on or before yesterday, with 2 GB used yesterday.
+            graph.settings.update {
+                it.copy(planKind = com.ailegr.trackermap.core.insight.PlanKind.PER_MONTH, planGbPerMonth = 10.0,
+                    planResetDay = minOf(yesterday.dayOfMonth, 28), planRupees = 100.0, currency = "$")
+            }
+            val at = yesterday.atTime(13, 0).atZone(zone).toInstant().toEpochMilli()
+            graph.db.saveFlows(listOf(Flow(0, H.ttUid, TT, at, at + 1_000, "used-yesterday.test", "192.0.2.1", 443, 6, null, 0,
+                "Test", null, null, false, 1_000_000_000, 1_000_000_000, true, NetType.MOBILE, false)), listOf(null))
+            H.launch(); tab("More"); tab("More"); tap("Settings")
+            find("A monthly limit")
+            find("$10.00", 10_000) // 100 dollars for 10 GB
+            H.launch(); tab("Pulse")
+            find("Mobile data this month", 15_000)
+            // The ring counts yesterday's 2 GB because it's inside this month's allowance.
+            val plan = graph.settings.now.plan
+            val todayStart = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            val earlier = graph.db.bytesOn(NetType.entries.filter { plan.counts(it) }, plan.periodStart(System.currentTimeMillis(), zone), todayStart)
+            assertTrue("this month's earlier mobile data not counted: $earlier", earlier >= 2_000_000_000L)
+            // Unlimited: usage only, no ring and no money.
+            H.launch(); tab("More"); tab("More"); tap("Settings")
+            tap("Unlimited")
+            waitUntil("plan set to unlimited", 10_000) { graph.settings.now.planKind == com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED }
+            H.launch(); tab("Pulse")
+            find("unlimited plan", 15_000)
+            assertTrue("monitoring stopped while changing the plan", H.vpnOn)
+        } finally {
+            graph.settings.update {
+                it.copy(planKind = before.planKind, planGbPerMonth = before.planGbPerMonth, planResetDay = before.planResetDay,
+                    planRupees = before.planRupees, currency = before.currency)
+            }
+        }
+        expectAllowed("after changing the plan")
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()
