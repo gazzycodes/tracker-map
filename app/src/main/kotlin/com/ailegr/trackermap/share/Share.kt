@@ -19,59 +19,102 @@ import java.io.File
 /** Builds the shareable receipt card and the CSV / PCAP exports, and hands them to Android's share sheet. */
 object Share {
     private const val W = 1080
-    private const val H = 1350
+    /** 9:16, the shape of a phone screen and of stories, so the card fills the viewer with no bands. */
+    private const val H = 1920
+    private const val PAD = 110f
 
     fun receiptBitmap(r: Receipt): Bitmap {
-        val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawColor(0xFF05070B.toInt())
-        val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, W.toFloat(), H.toFloat(), 0x332EE6F0, 0x22FF3DA8, Shader.TileMode.CLAMP)
-        }
-        c.drawRoundRect(RectF(48f, 48f, W - 48f, H - 48f), 56f, 56f, glow)
         val mono = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
         val sans = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        fun p(size: Float, color: Int, tf: Typeface = sans) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = tf }
+        fun p(size: Float, color: Int, tf: Typeface = sans, align: Paint.Align = Paint.Align.LEFT) =
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = tf; textAlign = align }
         val cyan = 0xFF2EE6F0.toInt(); val amber = 0xFFFFB02E.toInt(); val magenta = 0xFFFF3DA8.toInt()
         val dim = 0xFF6B8A93.toInt(); val white = 0xFFE8FBFF.toInt()
+        val inner = W - 2 * PAD
+        val nf = java.text.NumberFormat.getIntegerInstance()
 
-        var y = 170f
-        c.drawText("MY PHONE'S DAY", 110f, y, p(34f, dim, mono)); y += 60
-        c.drawText(r.dateLabel, 110f, y, p(46f, white)); y += 90
-        wrap(r.headline, 46f, W - 220).forEach { c.drawText(it, 110f, y, p(52f, white)); y += 66 }
-        y += 40
+        // Lay everything out first as rows, then centre the block on the card, so short and long days both look right.
+        val rows = ArrayList<(Canvas, Float) -> Float>()
+        rows += { c, y -> c.drawText("MY PHONE'S DAY", PAD, y + 34, p(34f, dim, mono)); 60f }
+        rows += { c, y -> c.drawText(fit(r.dateLabel, p(46f, white), inner), PAD, y + 46, p(46f, white)); 100f }
+        val head = p(54f, white)
+        val headLines = wrap(r.headline, head, inner)
+        rows += { c, y -> headLines.forEachIndexed { i, l -> c.drawText(l, PAD, y + 54 + i * 70, head) }; headLines.size * 70f + 50 }
         val stats = listOf(
-            Triple(r.connections.toString(), "connections", cyan),
-            Triple(r.trackerConnections.toString(), "to trackers", amber),
-            Triple(r.blocked.toString(), "blocked", magenta),
+            Triple(nf.format(r.connections), "connections", cyan),
+            Triple(nf.format(r.trackerConnections), "to trackers", amber),
+            Triple(nf.format(r.blocked), "blocked", magenta),
             Triple("${r.phoneScore}", "privacy score", cyan),
         )
-        for ((i, s) in stats.withIndex()) {
-            val x = 110f + (i % 2) * 440f
-            val yy = y + (i / 2) * 190f
-            c.drawText(s.first, x, yy + 90, p(96f, s.third, mono))
-            c.drawText(s.second.uppercase(), x, yy + 140, p(28f, dim, mono))
+        val colW = inner / 2 - 20
+        rows += { c, y ->
+            for ((i, s) in stats.withIndex()) {
+                val x = PAD + (i % 2) * (inner / 2)
+                val yy = y + (i / 2) * 200f
+                c.drawText(s.first, x, yy + 96, shrinkToFit(s.first, p(104f, s.third, mono), colW))
+                c.drawText(s.second.uppercase(), x, yy + 146, p(30f, dim, mono))
+            }
+            420f
         }
-        y += 420
-        c.drawText("MOST CONTACTED", 110f, y, p(30f, dim, mono)); y += 56
-        for (co in r.topCompanies.take(4)) {
-            c.drawText(co.name, 110f, y, p(40f, white)); c.drawText("${co.value}", W - 200f, y, p(40f, cyan, mono)); y += 58
+        if (r.topCompanies.isNotEmpty()) {
+            rows += { c, y -> c.drawText("MOST CONTACTED", PAD, y + 30, p(30f, dim, mono)); 64f }
+            for (co in r.topCompanies.take(4)) rows += { c, y ->
+                val num = nf.format(co.value)
+                val numPaint = p(42f, cyan, mono, Paint.Align.RIGHT)
+                val nameRoom = inner - numPaint.measureText(num) - 40
+                c.drawText(fit(co.name, p(42f, white), nameRoom), PAD, y + 42, p(42f, white))
+                c.drawText(num, W - PAD, y + 42, numPaint)
+                62f
+            }
         }
-        r.topTrackerApp?.let { y += 20; c.drawText("Most tracked app: ${it.name}", 110f, y, p(36f, amber)); y += 52 }
-        if (r.nightConnections > 0) { c.drawText("${r.nightConnections} connections while I slept", 110f, y, p(36f, magenta)); y += 52 }
-        c.drawText("Tracker Map", 110f, H - 110f, p(34f, cyan, mono))
+        r.topTrackerApp?.let { app -> rows += { c, y ->
+            val t = p(38f, amber); c.drawText(fit("Most tracked app: ${app.name}", t, inner), PAD, y + 30 + 38, t); 84f
+        } }
+        if (r.nightConnections > 0) rows += { c, y ->
+            val t = p(38f, magenta); c.drawText(fit("${nf.format(r.nightConnections)} connections while I slept", t, inner), PAD, y + 38, t); 60f
+        }
+        val footer = 140f
+        // Measure on a throwaway canvas, then size the card: never shorter than 9:16, taller only if a day needs it.
+        val probe = Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+        var total = 0f; for (row in rows) total += row(probe, -10_000f)
+        val height = maxOf(H, (total + footer + 2 * PAD + 120).toInt())
+
+        val bmp = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        // The card fills the whole picture, edge to edge, so chat apps show no dark frame around it.
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF0B1E26.toInt(), 0xFF1A1020.toInt(), Shader.TileMode.CLAMP) })
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), height.toFloat(), 0x332EE6F0, 0x22FF3DA8, Shader.TileMode.CLAMP) })
+        var y = maxOf(PAD + 40, (height - footer - total) / 2)
+        for (row in rows) y += row(c, y)
+        // The name sits on its own line at the bottom, always below the content.
+        c.drawText("Tracker Map", PAD, height - PAD, p(36f, cyan, mono))
+        c.drawText("See what your apps talk to", W - PAD, height - PAD, p(28f, dim, sans, Paint.Align.RIGHT))
         return bmp
     }
 
-    private fun wrap(text: String, size: Float, width: Int): List<String> {
-        val paint = Paint().apply { textSize = size }
+    /** Splits text into lines that fit [width], measured with the same paint it's drawn with. */
+    private fun wrap(text: String, paint: Paint, width: Float): List<String> {
         val lines = ArrayList<String>(); var line = ""
         for (w in text.split(' ')) {
             val t = if (line.isEmpty()) w else "$line $w"
             if (paint.measureText(t) > width && line.isNotEmpty()) { lines += line; line = w } else line = t
         }
         if (line.isNotEmpty()) lines += line
-        return lines
+        return lines.map { fit(it, paint, width) }
+    }
+
+    /** Shortens one line with an ellipsis if it's wider than [width] (a very long name, say). */
+    private fun fit(text: String, paint: Paint, width: Float): String {
+        if (paint.measureText(text) <= width) return text
+        var t = text
+        while (t.isNotEmpty() && paint.measureText("$t…") > width) t = t.dropLast(1)
+        return "${t.trimEnd()}…"
+    }
+
+    /** Makes a big number smaller until it fits its column. */
+    private fun shrinkToFit(text: String, paint: Paint, width: Float): Paint {
+        while (paint.measureText(text) > width && paint.textSize > 40f) paint.textSize -= 4f
+        return paint
     }
 
     fun shareReceipt(context: Context, r: Receipt) {

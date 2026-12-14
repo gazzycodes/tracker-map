@@ -200,7 +200,8 @@ class Recorder(
         // The person's own Private DNS server (DNS over TLS, port 853): name it as theirs, not as some company.
         val pdns = device.privateDnsName
         val ownDns = s.dstPort == 853 || (pdns != null && a.host?.lowercase() == pdns)
-        val d = if (ownDns) d0.copy(owner = PRIVATE_DNS_OWNER) else d0
+        // Keep the provider's name where it's known (for example "AdGuard (your Private DNS)"), so it's clear whose it is.
+        val d = if (ownDns) d0.copy(owner = if (d0.companyId != null) "${d0.owner} ($PRIVATE_DNS_SUFFIX)" else PRIVATE_DNS_OWNER) else d0
         return Flow(
             id = a.rowId, uid = s.uid, packageName = a.pkg, startMs = s.startedAtMs,
             endMs = if (a.ended) a.endMs else nowMs, host = a.host, ip = if (ipKnown) s.dst.toString() else "",
@@ -234,4 +235,5 @@ class Recorder(
 
 /** Shown instead of the DNS company's name for the person's own Private DNS server. */
 const val PRIVATE_DNS_OWNER = "Your Private DNS"
+const val PRIVATE_DNS_SUFFIX = "your Private DNS"
 const val PRIVATE_DNS_CATEGORY = "private_dns"

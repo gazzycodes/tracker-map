@@ -681,6 +681,52 @@ class E2eTest {
         find("Run setup again")
     }
 
+    @Test fun t26_screensForReview() {
+        // Saves the share card (a normal day and a worst case) and a picture of each main screen, for a look by eye.
+        fun save(name: String, r: com.ailegr.trackermap.core.insight.Receipt) {
+            val b = com.ailegr.trackermap.share.Share.receiptBitmap(r)
+            assertTrue("card should be at least 9:16", b.height * 9 >= b.width * 16)
+            File(H.outDir, "review-$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val base = com.ailegr.trackermap.core.insight.Receipt(
+            dateLabel = "Mon 14 Dec", connections = 6220, appsOnline = 41, trackerConnections = 205, blocked = 24,
+            companies = 50, countries = 12,
+            topCompanies = listOf(
+                com.ailegr.trackermap.core.insight.Ranked("Google", 2740), com.ailegr.trackermap.core.insight.Ranked("AdGuard (your Private DNS)", 1084),
+                com.ailegr.trackermap.core.insight.Ranked("Amazon AWS", 892), com.ailegr.trackermap.core.insight.Ranked("Meta (Facebook)", 378)),
+            topCountries = emptyList(), topTrackerApp = com.ailegr.trackermap.core.insight.Ranked("Strava", 40), nightConnections = 312,
+            mobileBytes = 1_200_000_000, mobileCost = 0.0, totalBytes = 3_000_000_000, phoneScore = 90,
+        )
+        save("card-normal", base)
+        save("card-worst", base.copy(
+            dateLabel = "Wednesday 30 September 2026", connections = 98_765_432, trackerConnections = 12_345_678, blocked = 1_234_567,
+            companies = 1234, countries = 187, phoneScore = 100,
+            topCompanies = listOf(
+                com.ailegr.trackermap.core.insight.Ranked("International Business Machines Corporation Cloud Services", 98_765_432),
+                com.ailegr.trackermap.core.insight.Ranked("Alibaba (Aliyun) Computing Co. Ltd. of Hangzhou", 12_345_678),
+                com.ailegr.trackermap.core.insight.Ranked("Deutsche Telekom", 9_999_999), com.ailegr.trackermap.core.insight.Ranked("X", 1)),
+            topTrackerApp = com.ailegr.trackermap.core.insight.Ranked("Some Very Long App Name With Extra Words: Pro Edition 2026", 1),
+            nightConnections = 4_567_890,
+        ))
+        save("card-quiet", base.copy(trackerConnections = 0, topCompanies = emptyList(), topTrackerApp = null, nightConnections = 0))
+        H.ensureOn()
+        H.launch()
+        for (t in listOf("Pulse", "Apps", "Night", "Alerts", "More")) { tab(t); Thread.sleep(1_500); H.device.takeScreenshot(File(H.outDir, "review-tab-$t.png")) }
+        tap("Settings"); Thread.sleep(1_500); H.device.takeScreenshot(File(H.outDir, "review-settings.png"))
+        H.device.swipe(H.device.displayWidth / 2, H.device.displayHeight * 3 / 4, H.device.displayWidth / 2, H.device.displayHeight / 4, 30)
+        Thread.sleep(800); H.device.takeScreenshot(File(H.outDir, "review-settings-2.png"))
+        tap("Run setup again")
+        for (i in 1..3) {
+            Thread.sleep(1_200); H.device.takeScreenshot(File(H.outDir, "review-setup-$i.png"))
+            if (i < 3) H.tapExact("Next") else H.tapExact("Done")
+        }
+        waitUntil("setup finished", 5_000) { graph.settings.now.setupDone }
+        H.answerSystemDialogs(2_000)
+        H.launch(); tab("Apps"); Thread.sleep(1_000)
+        H.device.findObjects(By.clickable(true)).getOrNull(6)?.click(); Thread.sleep(2_000)
+        H.device.takeScreenshot(File(H.outDir, "review-app-detail.png"))
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()

@@ -377,7 +377,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 fs.mapNotNull { it.countryCode }.distinct(), fs.firstNotNullOfOrNull { it.companyId }, fs.firstNotNullOfOrNull { it.companyId } in blockedCompanies,
                 alsoServesApp = fs.any { it.isTracker } && fs.any { !it.isTracker && !it.blocked && it.bytes > 0 },
                 isCdn = fs.any { it.category in CDN_CATEGORIES },
-                isPrivateDns = owner == com.ailegr.trackermap.vpn.PRIVATE_DNS_OWNER)
+                isPrivateDns = fs.any { it.category == com.ailegr.trackermap.vpn.PRIVATE_DNS_CATEGORY })
         }.sortedWith(compareByDescending<CompanyNode> { it.isTracker }.thenByDescending { it.connections })
         // An app's own analytics server keeps its full name, so it stands apart from the app's other servers.
         val domains = flows.groupBy { f -> f.host?.let { h -> if (Domains.isOwnAnalytics(h)) h.lowercase() else Domains.registrable(h) } ?: f.ip }.map { (d, fs) ->
