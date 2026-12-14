@@ -318,18 +318,25 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     private fun loadDetail(pkg: String) {
         val now = System.currentTimeMillis()
         val info = graph.catalog[pkg]
-        val flows = db.flows(now - 7 * DAY, pkg = pkg)
+        val all = db.flows(now - 7 * DAY, pkg = pkg)
+        // Connections that never said a name or sent a byte (the losing half of an IPv6/IPv4 race) aren't servers it talks to.
+        val flows = all.filter { it.host != null || it.bytesUp > 0 || it.blocked }
         val intel = graph.intelOrEmpty
         val rules = db.rules()
         fun appRule(w: When) = rules.any { !it.allow && it.forApp == null && (it.target as? Target.App)?.packageName == pkg && it.whenever == w }
         val blockedCompanies = rules.filter { !it.allow && (it.forApp == null || it.forApp == pkg) }.mapNotNull { (it.target as? Target.Company)?.companyId }.toSet()
         val companies = flows.groupBy { it.owner }.map { (owner, fs) ->
             CompanyNode(owner, fs.any { it.isTracker }, fs.firstNotNullOfOrNull { it.category }, fs.sumOf { it.bytes }, fs.size,
-                fs.mapNotNull { it.countryCode }.distinct(), fs.firstNotNullOfOrNull { it.companyId }, fs.firstNotNullOfOrNull { it.companyId } in blockedCompanies)
+                fs.mapNotNull { it.countryCode }.distinct(), fs.firstNotNullOfOrNull { it.companyId }, fs.firstNotNullOfOrNull { it.companyId } in blockedCompanies,
+                alsoServesApp = fs.any { it.isTracker } && fs.any { !it.isTracker && !it.blocked && it.bytes > 0 },
+                isCdn = fs.any { it.category in CDN_CATEGORIES },
+                isPrivateDns = owner == com.ailegr.trackermap.vpn.PRIVATE_DNS_OWNER)
         }.sortedWith(compareByDescending<CompanyNode> { it.isTracker }.thenByDescending { it.connections })
-        val domains = flows.groupBy { it.host?.let(Domains::registrable) ?: it.ip }.map { (d, fs) ->
+        // An app's own analytics server keeps its full name, so it stands apart from the app's other servers.
+        val domains = flows.groupBy { f -> f.host?.let { h -> if (Domains.isOwnAnalytics(h)) h.lowercase() else Domains.registrable(h) } ?: f.ip }.map { (d, fs) ->
             val c = intel.countries[fs.firstNotNullOfOrNull { it.countryCode }]
-            DomainRow(d, fs.first().owner, c?.flag ?: "🌐", c?.name ?: "", fs.size, fs.sumOf { it.bytes }, fs.any { it.isTracker }, fs.all { it.blocked })
+            DomainRow(d, fs.first().owner, c?.flag ?: "🌐", c?.name ?: "", fs.size, fs.sumOf { it.bytes }, fs.any { it.isTracker }, fs.all { it.blocked },
+                ownAnalytics = fs.none { it.isTracker } && Domains.isOwnAnalytics(d))
         }.sortedByDescending { it.connections }
         val versions = db.versions(pkg)
         val changes = UpdateDiff.compute(versions, db.flows(now - 60 * DAY, pkg = pkg)).associateBy { it.toVersion }
@@ -525,3 +532,6 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         @Suppress("unused") private val unusedSeverity = Severity.INFO
     }
 }
+
+/** Tracker-list categories for networks that deliver content for many apps. */
+private val CDN_CATEGORIES = setOf("cdn", "hosting")

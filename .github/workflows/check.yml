@@ -1,0 +1,28 @@
+# Quick check on work in progress: unit tests and a compile of the app and its emulator tests.
+# Runs on every push to a branch other than main (main builds the release instead).
+name: Check
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests (core)
+        run: ./gradlew --no-daemon :core:test
+      - name: Compile both versions and the emulator tests
+        run: ./gradlew --no-daemon compileFossDebugKotlin compilePlayDebugKotlin compileFossDebugAndroidTestKotlin

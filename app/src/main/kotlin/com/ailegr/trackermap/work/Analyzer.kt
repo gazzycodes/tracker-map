@@ -173,7 +173,9 @@ class Analyzer(private val graph: Graph) {
             AlertKind.FIRST_CONTACT, AlertKind.RANDOM_DOMAIN -> false
             else -> p.notifySafety
         }
-        if (wanted) graph.notifier.post(a, a.packageName?.let(::label))
+        // A muted app stays quiet, except for danger signs like spyware, which always notify.
+        val muted = a.packageName != null && a.packageName in p.mutedApps && a.severity != com.ailegr.trackermap.core.model.Severity.DANGER
+        if (wanted && !muted) graph.notifier.post(a, a.packageName?.let(::label))
     }
 
     /** The full spyware check behind the Scan button. */

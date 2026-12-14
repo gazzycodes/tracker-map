@@ -36,6 +36,8 @@ class DeviceState(private val context: Context) {
     @Volatile private var on5g = false
     @Volatile var dnsServers: List<IpAddr> = emptyList(); private set
     @Volatile var privateDnsActive = false; private set
+    /** The Private DNS server the person chose in Android's settings, when one is set and working. */
+    @Volatile var privateDnsName: String? = null; private set
     /** Called when the screen turns on or off (e.g. to refresh permission snapshots). */
     var onScreenChange: ((Boolean) -> Unit)? = null
 
@@ -178,6 +180,7 @@ class DeviceState(private val context: Context) {
         val lp = active?.second
         dnsServers = lp?.dnsServers?.map { IpAddr.of(it) }?.filter { !it.isV6 || !it.toString().startsWith("fe80") }.orEmpty()
         privateDnsActive = lp?.isPrivateDnsActive == true && lp.privateDnsServerName != null
+        privateDnsName = if (privateDnsActive) lp?.privateDnsServerName?.lowercase() else null
     }
 
     companion object {

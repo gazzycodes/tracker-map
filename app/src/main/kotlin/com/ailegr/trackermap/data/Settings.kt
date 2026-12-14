@@ -40,6 +40,10 @@ data class Prefs(
     val desktopPin: String = "",
     /** The person chose Private DNS on purpose (e.g. for ad blocking) and hid the note about it. */
     val privateDnsNoteHidden: Boolean = false,
+    /** The first-run setup (network, plan, battery) was finished or skipped. */
+    val setupDone: Boolean = false,
+    /** Apps the person chose not to hear about. Alerts for them still show in the app, quietly. */
+    val mutedApps: Set<String> = emptySet(),
 ) {
     val plan get() = Plan(planRupees, planGbPerDay, planDays, unlimited5g, planKind, planGbPerMonth, planResetDay, currency)
 }
@@ -104,6 +108,9 @@ class Settings(private val context: Context) {
         desktopServer = sp.getBoolean("desktop_server", false),
         privateDnsNoteHidden = sp.getBoolean("private_dns_note_hidden", false),
         desktopPin = sp.getString("desktop_pin", "") ?: "",
+        // People who set up an earlier build already chose their plan: don't make them do it again.
+        setupDone = sp.getBoolean("setup_done", sp.getBoolean("onboarded", false)),
+        mutedApps = sp.getStringSet("muted_apps", emptySet())?.toSet() ?: emptySet(),
     )
 
     private fun write(p: Prefs) {
@@ -134,6 +141,8 @@ class Settings(private val context: Context) {
             .putBoolean("desktop_server", p.desktopServer)
             .putBoolean("private_dns_note_hidden", p.privateDnsNoteHidden)
             .putString("desktop_pin", p.desktopPin)
+            .putBoolean("setup_done", p.setupDone)
+            .putStringSet("muted_apps", p.mutedApps)
             .apply()
     }
 }

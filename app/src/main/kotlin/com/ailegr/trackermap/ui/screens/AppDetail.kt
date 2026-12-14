@@ -20,6 +20,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.ailegr.trackermap.ui.components.ConfirmDialog
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -93,7 +98,8 @@ fun AppDetailScreen(d: AppDetailState, actions: UiActions, contentPadding: Paddi
                     Column(Modifier.weight(1f)) {
                         Text(r.host, color = if (r.isTracker) Palette.Amber else Palette.Text, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             textDecoration = if (r.blocked) TextDecoration.LineThrough else null)
-                        Text("${r.owner} · ${r.countryName}", style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1)
+                        Text(listOfNotNull(r.owner, "own analytics".takeIf { r.ownAnalytics }, r.countryName.ifBlank { null }).joinToString(" · "),
+                            style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1)
                     }
                     Text("${r.connections}×", style = Type.Mono)
                 }
@@ -190,9 +196,22 @@ private fun CompanyRow(n: CompanyNode, d: AppDetailState, actions: UiActions) {
             Text(what.joinToString(" · "), style = Type.Mono.copy(fontSize = 11.sp, color = col.copy(alpha = 0.8f)), maxLines = 1)
         }
         if (d.controls.canBlockCompanies && n.companyId != null) {
+            var ask by remember(n.name) { mutableStateOf(false) }
+            val warning = blockWarning(n, d.label)
+            // Content networks and the person's own DNS get a quieter button: blocking them is rarely what's wanted.
+            val quiet = n.isCdn || n.isPrivateDns
             Text(
-                if (n.blocked) "Unblock" else "Block", color = if (n.blocked) Palette.Cyan else Palette.Magenta, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable { actions.blockCompany(d.pkg, n.companyId, n.name, !n.blocked) }.padding(8.dp),
+                if (n.blocked) "Unblock" else "Block",
+                color = when { n.blocked -> Palette.Cyan; quiet -> Palette.Muted; else -> Palette.Magenta },
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable {
+                    if (!n.blocked && warning != null) ask = true else actions.blockCompany(d.pkg, n.companyId, n.name, !n.blocked)
+                }.padding(8.dp),
+            )
+            if (ask && warning != null) ConfirmDialog(
+                title = "Block ${n.name} for ${d.label}?", body = warning, confirm = "Block anyway",
+                onConfirm = { ask = false; actions.blockCompany(d.pkg, n.companyId, n.name, true) },
+                onDismiss = { ask = false },
             )
         }
     }
@@ -217,4 +236,12 @@ private fun Controls(d: AppDetailState, actions: UiActions) {
             Text("This build blocks whole apps. The open-source build can also block single companies.", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
         }
     }
+}
+
+/** What could break if this company is blocked for the app, or null when nothing obvious would. */
+internal fun blockWarning(n: CompanyNode, app: String): String? = when {
+    n.isPrivateDns -> "This is your Private DNS server. Blocking it stops name lookups for $app, and for every app if you block it here for system services. Sites and apps can stop loading until you unblock it or turn Private DNS off in Android's settings."
+    n.isCdn -> "${n.name} delivers images, videos and downloads for many apps. Blocking it can leave parts of $app blank or stop it loading."
+    n.alsoServesApp -> "$app also uses ${n.name} for things it needs, not only tracking, such as maps, sign-in or payments. Blocking all of ${n.name} can break those parts of the app."
+    else -> null
 }

@@ -222,3 +222,16 @@ fun Ring(fraction: Float, modifier: Modifier = Modifier, color: Color = Palette.
 
 @Composable
 fun VSpace(h: Dp) = Spacer(Modifier.height(h))
+
+/** A plain yes-or-cancel question before a step that can break things. */
+@Composable
+fun ConfirmDialog(title: String, body: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Palette.Deep,
+        title = { Text(title, color = Palette.Text, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) },
+        text = { Text(body, color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp) },
+        confirmButton = { ActionButton(confirm, Palette.Magenta) { onConfirm() } },
+        dismissButton = { ActionButton("Cancel", Palette.Muted) { onDismiss() } },
+    )
+}

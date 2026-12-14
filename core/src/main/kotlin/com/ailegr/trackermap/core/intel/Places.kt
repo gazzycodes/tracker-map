@@ -172,4 +172,23 @@ object Domains {
         val runScore = ((maxRun - 3) / 3.0).coerceIn(0.0, 1.0)
         return (0.45 * bigram + 0.3 * digitMix + 0.15 * vowelScore + 0.10 * runScore).coerceIn(0.0, 1.0)
     }
+
+    private val ANALYTICS_WORDS = setOf(
+        "analytics", "analytic", "metrics", "metric", "telemetry", "events", "event", "track", "tracking", "tracker",
+        "stats", "stat", "statistics", "logs", "log", "logging", "logger", "beacon", "beacons", "collect", "collector",
+        "insights", "clickstream", "ingest", "ingestion", "rum", "perf", "measure", "measurement", "pixel", "sdk-log",
+    )
+
+    /**
+     * A company's own analytics server, like analytics.swiggy.com: named for collecting usage data, on a
+     * domain that isn't a known tracker. Not an outside tracker, but worth showing as what it is.
+     */
+    fun isOwnAnalytics(host: String?): Boolean {
+        val h = host?.lowercase()?.trimEnd('.') ?: return false
+        if (h.isEmpty() || h.contains(':') || h.all { it.isDigit() || it == '.' }) return false
+        val reg = registrable(h)
+        if (h == reg) return false
+        val labels = h.removeSuffix(".$reg").split('.', '-')
+        return labels.any { it in ANALYTICS_WORDS }
+    }
 }

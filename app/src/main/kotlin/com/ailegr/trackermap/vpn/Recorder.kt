@@ -156,7 +156,9 @@ class Recorder(
                         graph.db.addContact(f.packageName!!, f.host?.let(Domains::registrable) ?: f.ip, f.startMs, f.owner, f.countryCode, f.isTracker)
                     }.getOrDefault(false)
                 }
-                if (!a.announced) {
+                val raced = f.host == null && a.up == 0L && !a.blocked
+                if (!a.announced && raced && a.ended) a.announced = true // never said anything: not worth a line
+                if (!a.announced && !raced) {
                     a.announced = true
                     events += liveEvent(f.copy(id = a.rowId), intel, isNew)
                     countToday(f)
@@ -194,12 +196,17 @@ class Recorder(
         val s = a.start
         if (a.pkg == null) a.pkg = graph.catalog.packageFor(s.uid)
         val ipKnown = s.dst != ZERO
-        val d = a.dest ?: intel.describe(a.host, if (ipKnown) s.dst else null).also { a.dest = it }
+        val d0 = a.dest ?: intel.describe(a.host, if (ipKnown) s.dst else null).also { a.dest = it }
+        // The person's own Private DNS server (DNS over TLS, port 853): name it as theirs, not as some company.
+        val pdns = device.privateDnsName
+        val ownDns = s.dstPort == 853 || (pdns != null && a.host?.lowercase() == pdns)
+        val d = if (ownDns) d0.copy(owner = PRIVATE_DNS_OWNER) else d0
         return Flow(
             id = a.rowId, uid = s.uid, packageName = a.pkg, startMs = s.startedAtMs,
             endMs = if (a.ended) a.endMs else nowMs, host = a.host, ip = if (ipKnown) s.dst.toString() else "",
             port = s.dstPort, protocol = s.protocol, countryCode = d.countryCode, asn = d.asn, owner = d.owner,
-            companyId = d.companyId, category = d.category, isTracker = com.ailegr.trackermap.core.intel.FirstParty.isTracker(a.pkg, d), bytesUp = a.up, bytesDown = a.down,
+            companyId = d.companyId, category = if (ownDns) PRIVATE_DNS_CATEGORY else d.category,
+            isTracker = !ownDns && com.ailegr.trackermap.core.intel.FirstParty.isTracker(a.pkg, d), bytesUp = a.up, bytesDown = a.down,
             screenOn = a.screenOn, net = a.net, blocked = a.blocked, randomName = d.randomName, stalkerware = d.stalkerware != null,
         )
     }
@@ -224,3 +231,7 @@ class Recorder(
         private val ZERO = IpAddr(ByteArray(4))
     }
 }
+
+/** Shown instead of the DNS company's name for the person's own Private DNS server. */
+const val PRIVATE_DNS_OWNER = "Your Private DNS"
+const val PRIVATE_DNS_CATEGORY = "private_dns"

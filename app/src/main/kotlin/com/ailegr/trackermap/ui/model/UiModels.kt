@@ -131,6 +131,12 @@ data class CompanyNode(
     val countries: List<String>,
     val companyId: String?,
     val blocked: Boolean,
+    /** Besides tracking, the app also uses this company for things it needs (maps, payments, sign-in). */
+    val alsoServesApp: Boolean = false,
+    /** A content network that delivers images, video and files for many apps. */
+    val isCdn: Boolean = false,
+    /** The person's own Private DNS server: blocking it stops name lookups for every app. */
+    val isPrivateDns: Boolean = false,
 )
 
 data class DomainRow(
@@ -142,6 +148,8 @@ data class DomainRow(
     val bytes: Long,
     val isTracker: Boolean,
     val blocked: Boolean,
+    /** The app maker's own usage-data server, like analytics.swiggy.com. */
+    val ownAnalytics: Boolean = false,
 )
 
 data class VersionUi(val versionName: String, val whenText: String, val newTrackers: List<String>, val goneTrackers: List<String>)
