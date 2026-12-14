@@ -225,7 +225,7 @@ object H {
         return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
     }
 
-    fun onboardAndTurnOn() {
+    fun onboardAndTurnOn(skipSetup: Boolean = true) {
         launch()
         if (!graph.settings.now.onboarded) {
             answerSystemDialogs(3_000) // notifications permission (Android 13+) comes first
@@ -238,6 +238,11 @@ object H {
         answerSystemDialogs(5_000)
         waitUntil("monitoring on", 30_000) { vpnOn }
         waitUntil("Android shows a VPN network", 15_000) { systemVpnUp() }
+        // A fresh install then shows the network, plan and battery setup; most tests skip it.
+        if (skipSetup && !graph.settings.now.setupDone) {
+            tap("Skip setup")
+            waitUntil("setup skipped", 5_000) { graph.settings.now.setupDone }
+        }
     }
 
     fun ensureOn() { if (!vpnOn || !systemVpnUp()) onboardAndTurnOn() }

@@ -323,7 +323,43 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val now = System.currentTimeMillis()
         val day = graph.analyzer.dayStart(now) + receiptDay * DAY
         val r = graph.analyzer.receipt(day)
-        _receipt.value = ReceiptState(r, null)
+        _receipt.value = ReceiptState(r, weeklyText(now))
+    }
+
+    private var weekly: Pair<Long, String?> = 0L to null
+
+    /** The last 7 days in a few lines: new trackers, who was busy with the screen off, data used. Worked out every 10 minutes. */
+    private fun weeklyText(now: Long): String? {
+        if (now - weekly.first < 10 * 60_000L) return weekly.second
+        val from = now - 7 * DAY
+        val flows = db.flows(from)
+        val text = if (flows.isEmpty()) null else {
+            val newTrackers = db.contacts(from, 5_000).filter { it.tracker }
+            val trackerApps = newTrackers.map { it.pkg }.distinct()
+            val night = flows.filter { !it.screenOn && it.bytesUp > 0 && it.packageName?.let { p -> !isSystem(p) } == true }
+                .groupBy { it.packageName!! }.mapValues { (_, v) -> v.sumOf { it.bytesUp } }
+                .entries.sortedByDescending { it.value }.take(3)
+            val mobile = flows.filter { it.net.isMobile }.sumOf { it.bytes }
+            buildList {
+                add(
+                    if (newTrackers.isEmpty()) "No new trackers this week."
+                    else "${Format.plural(newTrackers.size, "new tracker server")} in ${Format.plural(trackerApps.size, "app")}" +
+                        trackerApps.take(3).joinToString(", ", " (", if (trackerApps.size > 3) ", …)" else ")") { graph.catalog.label(it) } + ".",
+                )
+                if (night.isNotEmpty()) add("Busiest with the screen off: " + night.joinToString(", ") { "${graph.catalog.label(it.key)} ${Format.bytes(it.value)} up" } + ".")
+                add("Data used: ${Format.bytes(flows.sumOf { it.bytes })} in all, ${Format.bytes(mobile)} on mobile.")
+                val blocked = flows.count { it.blocked }
+                if (blocked > 0) add("Connections blocked: $blocked.")
+            }.joinToString("\n")
+        }
+        weekly = now to text
+        return text
+    }
+
+    override fun shareWeek() {
+        val w = _receipt.value.weeklySummary ?: return
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "My phone's week, from Tracker Map:\n$w")
+        _events.tryEmit(UiEvent.Launch(Intent.createChooser(i, "Share your week").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
     }
 
     private fun loadDetail(pkg: String) {

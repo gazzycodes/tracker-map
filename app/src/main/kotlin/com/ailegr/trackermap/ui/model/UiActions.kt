@@ -53,6 +53,8 @@ interface UiActions {
     fun importBackup() {}
     /** Search apps, companies and servers in the history. Blank clears it. */
     fun search(query: String) {}
+    /** Share the week's summary as text. */
+    fun shareWeek() {}
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }

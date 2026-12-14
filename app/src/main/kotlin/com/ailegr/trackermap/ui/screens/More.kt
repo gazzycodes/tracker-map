@@ -184,7 +184,15 @@ fun ReceiptScreen(s: ReceiptState, actions: UiActions, onBack: () -> Unit, conte
         item {
             Row(Modifier.padding(top = 16.dp)) { ActionButton("Share", filled = true, modifier = Modifier.fillMaxWidth()) { actions.shareReceipt() } }
         }
-        s.weeklySummary?.let { w -> item { SectionLabel("This week"); Text(w, color = Palette.Muted, fontSize = 14.sp, lineHeight = 20.sp) } }
+        s.weeklySummary?.let { w ->
+            item { SectionLabel("Your last 7 days") }
+            item {
+                GlassCard(Modifier.fillMaxWidth(), accent = Palette.Cyan) {
+                    for (line in w.lines()) Text(line, color = Palette.Text, fontSize = 14.sp, lineHeight = 20.sp, modifier = Modifier.padding(vertical = 3.dp))
+                    ActionButton("Share my week", modifier = Modifier.padding(top = 10.dp)) { actions.shareWeek() }
+                }
+            }
+        }
     }
 }
 

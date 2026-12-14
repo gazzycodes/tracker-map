@@ -103,7 +103,22 @@ class E2eTest {
     // ------------------------------------------------------------------------------------------------
 
     @Test fun t01_firstRunSetupAndVpnConsent() {
-        H.onboardAndTurnOn()
+        H.onboardAndTurnOn(skipSetup = false)
+        // A fresh install walks through the three setup steps, as a new person would.
+        if (!graph.settings.now.setupDone) {
+            val before = graph.settings.now
+            find("Your phone company", 15_000, scroll = false)
+            find("Phone company")
+            tap("Next")
+            find("Your data plan")
+            tap("Not sure") // means unlimited, and moves on to the last step
+            find("Keep it running")
+            find("Runs without battery limits")
+            assertEquals("Not sure should mean an unlimited plan", com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED, graph.settings.now.planKind)
+            tap("Done")
+            waitUntil("setup finished", 5_000) { graph.settings.now.setupDone }
+            graph.settings.update { it.copy(planKind = before.planKind) }
+        }
         find("Tracker Map", scroll = false)
         assertTrue("power button should say monitoring is on", H.device.wait(Until.hasObject(By.desc("Monitoring on")), 10_000))
         val nm = H.ctx.getSystemService(NotificationManager::class.java)
@@ -553,10 +568,30 @@ class E2eTest {
                     ?: throw AssertionError("no $label next to $company")
                 val b = btn.visibleBounds
                 assertTrue("the nearest $label is not on $company's row", Math.abs(b.centerY() - y) < 120)
+                H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000)
+                // Blocking a company the app also needs asks first.
+                if (label == "Block" && H.device.wait(Until.hasObject(By.text("Block anyway")), 1_500)) tap("Block anyway")
+                return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
+        }
+    }
+
+    /** Taps the button labelled [label] on the same row as [text]. */
+    private fun tapOnRow(text: String, label: String) {
+        for (attempt in 1..10) {
+            try {
+                val y = find(text, 10_000, scroll = true).visibleBounds.centerY()
+                val btn = H.device.findObjects(By.text(label)).minByOrNull { Math.abs(it.visibleBounds.centerY() - y) }
+                    ?: throw AssertionError("no $label next to $text")
+                val b = btn.visibleBounds
+                assertTrue("the nearest $label is not on the row of $text", Math.abs(b.centerY() - y) < 160)
                 H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return
             } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
         }
     }
+
+    private fun alertDismissed(key: String) = graph.db.alerts(500, includeDismissed = true).none { it.key == key } ||
+        graph.db.alerts(500, onlyDismissed = true).any { it.key == key }
 
     private fun companyRule() = graph.db.rules().any { !it.allow && it.forApp == TT && it.target is Target.Company }
 
@@ -585,6 +620,64 @@ class E2eTest {
         var r2 = traffic(listOf(facebook))
         if (facebook !in r2.ok) { Thread.sleep(3_000); r2 = traffic(listOf(facebook)) }
         assertTrue("Meta still blocked after unblocking: ${r2.failed}", facebook in r2.ok)
+    }
+
+    @Test fun t24_ignoreAnAlertThenUndoAndRestore() {
+        H.ensureOn()
+        val key = "e2e-alert-" + System.currentTimeMillis()
+        val title = "Test alert " + (System.currentTimeMillis() % 100_000)
+        graph.db.addAlert(
+            com.ailegr.trackermap.core.model.Alert(
+                key, com.ailegr.trackermap.core.model.AlertKind.FIRST_CONTACT, com.ailegr.trackermap.core.model.Severity.INFO,
+                System.currentTimeMillis() + 60_000, TT, title, "Made by the test.", listOf(com.ailegr.trackermap.core.model.AlertAction.IGNORE),
+            ),
+        )
+        H.launch(); tab("Alerts")
+        find(title, 25_000) // the list refreshes every 15 seconds
+        tapOnRow(title, "Ignore")
+        waitUntil("alert ignored", 5_000) { alertDismissed(key) }
+        tap("Undo")
+        waitUntil("alert back after Undo", 5_000) { !alertDismissed(key) }
+        find(title)
+        // Ignore it again and bring it back from the Ignored list.
+        tapOnRow(title, "Ignore")
+        waitUntil("alert ignored again", 5_000) { alertDismissed(key) }
+        Thread.sleep(6_500) // let the Undo line go, so the title shows only on its row in the list
+        tap("Ignored (")
+        tapOnRow(title, "Restore")
+        waitUntil("alert restored from the Ignored list", 5_000) { !alertDismissed(key) }
+        graph.db.dismissAlert(key)
+    }
+
+    @Test fun t25_backupRoundTripAndSetupFromSettings() {
+        H.ensureOn()
+        val db = graph.db
+        val before = graph.settings.now
+        db.addRule(Target.Domain("backup-test.example"), When.ALWAYS)
+        graph.settings.update { it.copy(quietFromHour = 2, mutedApps = it.mutedApps + TT) }
+        val text = com.ailegr.trackermap.data.Backup.export(db, graph.settings, System.currentTimeMillis())
+        db.rules().filter { (it.target as? Target.Domain)?.domain == "backup-test.example" }.forEach { db.deleteRule(it.id) }
+        graph.settings.update { it.copy(quietFromHour = 1, mutedApps = it.mutedApps - TT) }
+        val r = com.ailegr.trackermap.data.Backup.import(text, db, graph.settings, System.currentTimeMillis())
+        assertTrue("no blocks restored", r.rules >= 1)
+        assertTrue("the test block didn't come back", db.rules().any { (it.target as? Target.Domain)?.domain == "backup-test.example" })
+        assertEquals(2, graph.settings.now.quietFromHour)
+        assertTrue("muted app didn't come back", TT in graph.settings.now.mutedApps)
+        val again = com.ailegr.trackermap.data.Backup.import(text, db, graph.settings, System.currentTimeMillis())
+        assertEquals("importing twice made duplicate blocks", 1, db.rules().count { (it.target as? Target.Domain)?.domain == "backup-test.example" })
+        assertTrue(again.rules >= 1)
+        val bad = runCatching { com.ailegr.trackermap.data.Backup.import("{\"hello\":1}", db, graph.settings, 0) }
+        assertTrue("a file that isn't a backup was accepted", bad.isFailure)
+        db.rules().filter { (it.target as? Target.Domain)?.domain == "backup-test.example" }.forEach { db.deleteRule(it.id) }
+        graph.settings.update { it.copy(quietFromHour = before.quietFromHour, mutedApps = before.mutedApps) }
+        graph.notifyRulesChanged()
+        // Setup can be run again from Settings, and skipped.
+        H.launch(); tab("More"); tab("More"); tap("Settings")
+        tap("Run setup again")
+        find("Your phone company", 10_000, scroll = false)
+        tap("Skip setup")
+        waitUntil("setup skipped again", 5_000) { graph.settings.now.setupDone }
+        find("Run setup again")
     }
 
     @Test fun t99_leaveMonitoringOn() {
