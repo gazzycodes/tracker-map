@@ -516,7 +516,7 @@ class E2eTest {
             graph.db.saveFlows(listOf(Flow(0, H.ttUid, TT, at, at + 1_000, "used-yesterday.test", "192.0.2.1", 443, 6, null, 0,
                 "Test", null, null, false, 1_000_000_000, 1_000_000_000, true, NetType.MOBILE, false)), listOf(null))
             H.launch(); tab("More"); tab("More"); tap("Settings")
-            find("A monthly limit")
+            find("Per month")
             find("So 1 GB costs you", 10_000)
             find("$10", 10_000) // 100 dollars for 10 GB
             H.launch(); tab("Pulse")

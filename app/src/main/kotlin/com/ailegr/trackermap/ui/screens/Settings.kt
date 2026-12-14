@@ -51,10 +51,11 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     "For the SIM that carries your mobile data, with any phone company. Wi-Fi, hotspots and roaming are shown on their own and never taken out of it.",
                     color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp,
                 )
-                Text("My data is", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill("A daily limit", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
-                    Pill("A monthly limit", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
+                Text("My data limit is", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                // Short labels so all three fit on the narrowest phone without scrolling sideways.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Per day", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
+                    Pill("Per month", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
                     Pill("Unlimited", s.planKind == PlanKind.UNLIMITED) { set { it.copy(planKind = PlanKind.UNLIMITED) } }
                 }
                 when (s.planKind) {
