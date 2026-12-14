@@ -149,7 +149,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val to = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
         val key = "$from|$to|${plan.unlimited5g}"
         val cached = earlierInPeriod
-        if (cached?.first == key) return cached.second
+        if (cached != null && cached.first == key) return cached.second
         // Until the database answers, keep the last figure for the same period so the ring doesn't jump.
         val keep = cached?.takeIf { it.first.startsWith("$from|") && it.first.endsWith("|${plan.unlimited5g}") }?.second ?: 0L
         earlierInPeriod = key to keep
