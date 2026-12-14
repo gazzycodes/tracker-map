@@ -131,7 +131,7 @@ private fun Summary(d: AppDetailState) {
     GlassCard(Modifier.fillMaxWidth()) {
         KeyValue("Sent / received (7 days)", "${Format.bytes(d.totalUp)} / ${Format.bytes(d.totalDown)}")
         KeyValue("Sent with the screen off", Format.bytes(d.nightUpload), if (d.nightUpload > 5_000_000) Palette.Magenta else Palette.Text)
-        KeyValue("Mobile data cost", d.mobileCost, Palette.Amber)
+        d.mobileCost?.let { KeyValue("Mobile data cost", it, Palette.Amber) }
         d.score?.let { s ->
             KeyValue("Privacy score", "${s.score}/100", Palette.grade(s.grade))
             if (s.reasons.isNotEmpty()) {

@@ -415,15 +415,65 @@ object FirstContacts {
     fun key(pkg: String, domain: String) = "$pkg|$domain"
 }
 
-/** What a gigabyte of mobile data costs on the person's plan. */
-data class Plan(val rupees: Double = 299.0, val gbPerDay: Double = 2.0, val days: Int = 28, val unlimited5g: Boolean = false) {
-    val rupeesPerGb: Double get() = rupees / (gbPerDay * days).coerceAtLeast(0.1)
-    fun cost(bytes: Long) = bytes / 1e9 * rupeesPerGb
-    /** Whether data on this network comes out of the plan's daily allowance. */
+/** How a mobile plan hands out data. Covers prepaid packs (India and most of Asia and Africa) and monthly plans. */
+enum class PlanKind { PER_DAY, PER_MONTH, UNLIMITED }
+
+/**
+ * The person's mobile data plan, in their own currency. One plan for whichever SIM carries mobile data.
+ * Wi-Fi, a phone's hotspot and roaming are never taken out of it: they're shown on their own.
+ */
+data class Plan(
+    /** What the plan costs for its whole validity (a prepaid pack) or for a month. 0 = don't show money. */
+    val price: Double = 299.0,
+    val gbPerDay: Double = 2.0,
+    /** Validity of a prepaid pack, in days. */
+    val days: Int = 28,
+    val unlimited5g: Boolean = false,
+    val kind: PlanKind = PlanKind.PER_DAY,
+    val gbPerMonth: Double = 30.0,
+    /** Day of the month the allowance starts again, 1 to 28. */
+    val resetDay: Int = 1,
+    val currency: String = "₹",
+) {
+    /** Data the price pays for, or null when there's no limit. */
+    val allowanceGb: Double? get() = when (kind) {
+        PlanKind.PER_DAY -> gbPerDay * days
+        PlanKind.PER_MONTH -> gbPerMonth
+        PlanKind.UNLIMITED -> null
+    }
+    /** Money is shown only when a gigabyte has a real price: a limited plan with a price. */
+    val showsCost: Boolean get() = price > 0 && allowanceGb != null
+    val pricePerGb: Double get() = allowanceGb?.let { if (price > 0) price / it.coerceAtLeast(0.1) else 0.0 } ?: 0.0
+    fun cost(bytes: Long) = bytes / 1e9 * pricePerGb
+    fun money(amount: Double) = Format.money(amount, currency)
+
+    /** The allowance the ring on Pulse fills against: today's for a daily pack, the month's for a monthly plan. */
+    val ringBytes: Long? get() = when (kind) {
+        PlanKind.PER_DAY -> (gbPerDay * 1e9).toLong()
+        PlanKind.PER_MONTH -> (gbPerMonth * 1e9).toLong()
+        PlanKind.UNLIMITED -> null
+    }
+
+    /** When the current allowance started: midnight today for a daily pack, the last reset day for a monthly plan. */
+    fun periodStart(nowMs: Long, zone: java.time.ZoneId): Long {
+        val today = java.time.Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val start = when (kind) {
+            PlanKind.PER_MONTH -> {
+                val d = resetDay.coerceIn(1, 28)
+                if (today.dayOfMonth >= d) today.withDayOfMonth(d) else today.minusMonths(1).withDayOfMonth(d)
+            }
+            else -> today
+        }
+        return start.atStartOfDay(zone).toInstant().toEpochMilli()
+    }
+
+    /** Whether data on this network comes out of the plan's allowance. Roaming and hotspot Wi-Fi are billed apart. */
     fun counts(net: com.ailegr.trackermap.core.model.NetType) =
         net == com.ailegr.trackermap.core.model.NetType.MOBILE || (net == com.ailegr.trackermap.core.model.NetType.MOBILE_5G && !unlimited5g)
     /** Mobile data the plan doesn't count: 5G on an unlimited-5G plan. */
-    fun free(net: com.ailegr.trackermap.core.model.NetType) = net.isMobile && !counts(net)
+    fun free(net: com.ailegr.trackermap.core.model.NetType) = net == com.ailegr.trackermap.core.model.NetType.MOBILE_5G && unlimited5g
+    /** What a per-app daily limit counts: all mobile data, roaming included, except free 5G. */
+    fun countsForLimits(net: com.ailegr.trackermap.core.model.NetType) = net.isMobile && !free(net)
 }
 
 data class BudgetState(val packageName: String, val limitBytes: Long, val usedBytes: Long) {
@@ -435,7 +485,7 @@ object Budgets {
     /** Mobile data used today per app, against the limits the person set (bytes per day). */
     fun check(limits: Map<String, Long>, flows: List<Flow>, todayStartMs: Long, plan: Plan = Plan()): List<BudgetState> =
         limits.map { (pkg, limit) ->
-            val used = flows.filter { it.packageName == pkg && it.startMs >= todayStartMs && plan.counts(it.net) }
+            val used = flows.filter { it.packageName == pkg && it.startMs >= todayStartMs && plan.countsForLimits(it.net) }
                 .sumOf { it.bytes }
             BudgetState(pkg, limit, used)
         }
@@ -444,8 +494,9 @@ object Budgets {
         key = "budget:${s.packageName}:$dayStartMs", kind = AlertKind.DATA_BUDGET, severity = Severity.NOTICE,
         atMs = nowMs, packageName = s.packageName,
         title = "${label(s.packageName)} used its ${Format.bytes(s.limitBytes)} for today",
-        body = "${label(s.packageName)} has used ${Format.bytes(s.usedBytes)} of mobile data today, about " +
-            "${Format.rupees(plan.cost(s.usedBytes))} of your plan. It's paused on mobile data until midnight.",
+        body = "${label(s.packageName)} has used ${Format.bytes(s.usedBytes)} of mobile data today" +
+            (if (plan.showsCost) ", about ${plan.money(plan.cost(s.usedBytes))} of your plan" else "") +
+            ". It's paused on mobile data until midnight.",
         actions = listOf(AlertAction.OPEN_APP_DETAIL, AlertAction.IGNORE),
     )
 }

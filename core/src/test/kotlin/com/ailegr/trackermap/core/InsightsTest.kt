@@ -10,6 +10,7 @@ import com.ailegr.trackermap.core.insight.Format
 import com.ailegr.trackermap.core.insight.NightTimeline
 import com.ailegr.trackermap.core.insight.PermissionGrant
 import com.ailegr.trackermap.core.insight.Plan
+import com.ailegr.trackermap.core.insight.PlanKind
 import com.ailegr.trackermap.core.insight.ReceiptBuilder
 import com.ailegr.trackermap.core.insight.SafetyRules
 import com.ailegr.trackermap.core.insight.Scores
@@ -32,6 +33,7 @@ import com.ailegr.trackermap.core.rules.When
 import com.ailegr.trackermap.core.util.PcapWriter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
@@ -152,7 +154,7 @@ class InsightsTest {
 
         val b = Budgets.check(mapOf(pkg to 20_000_000L), flows, today)
         assertTrue(b[0].exceeded)
-        val plan = Plan(rupees = 299.0, gbPerDay = 2.0, days = 28)
+        val plan = Plan(price = 299.0, gbPerDay = 2.0, days = 28)
         assertEquals(5.34, plan.rupeesPerGb, 0.01)
         assertTrue(Budgets.alert(b[0], ::label, plan, today, today).body.contains("₹0.16"))
 
@@ -172,7 +174,7 @@ class InsightsTest {
             flow(pkg, today + 2 * H, "b.daily.com", up = 100_000_000, down = 400_000_000, net = NetType.MOBILE_5G),
             flow(pkg, today + 3 * H, "c.daily.com", up = 1_000_000_000, net = NetType.WIFI),
         )
-        val plain = Plan(rupees = 349.0, gbPerDay = 2.0, days = 28)
+        val plain = Plan(price = 349.0, gbPerDay = 2.0, days = 28)
         val free = plain.copy(unlimited5g = true)
         assertTrue(NetType.MOBILE_5G.isMobile)
         assertFalse(NetType.WIFI.isMobile)
@@ -194,8 +196,60 @@ class InsightsTest {
         val r2 = ReceiptBuilder.build("1 Dec", flows, ::label, ::country, plain, 90) { false }
         assertEquals(530_000_000L, r2.mobileBytes)
         assertEquals(0L, r2.free5gBytes)
-        // The database stores the position: 5G must stay after the older values.
-        assertEquals(listOf("WIFI", "MOBILE", "OTHER", "NONE", "MOBILE_5G"), NetType.entries.map { it.name })
+        // The database stores the position: new kinds of network must stay after the older values.
+        assertEquals(listOf("WIFI", "MOBILE", "OTHER", "NONE", "MOBILE_5G", "MOBILE_ROAMING", "WIFI_METERED"), NetType.entries.map { it.name })
+        assertFalse(plain.free(NetType.MOBILE_5G))
+        assertFalse(plain.counts(NetType.WIFI))
+    }
+
+    @Test fun plansAnywhere() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        fun ms(y: Int, m: Int, d: Int, h: Int = 12) = java.time.LocalDateTime.of(y, m, d, h, 0).atZone(zone).toInstant().toEpochMilli()
+        fun day(y: Int, m: Int, d: Int) = java.time.LocalDate.of(y, m, d).atStartOfDay(zone).toInstant().toEpochMilli()
+
+        // A monthly plan that starts again on the 15th.
+        val monthly = Plan(price = 40.0, kind = PlanKind.PER_MONTH, gbPerMonth = 20.0, resetDay = 15, currency = "$")
+        assertEquals(day(2026, 12, 15), monthly.periodStart(ms(2026, 12, 20), zone))
+        assertEquals(day(2026, 11, 15), monthly.periodStart(ms(2026, 12, 3), zone))
+        assertEquals(day(2026, 12, 15), monthly.periodStart(ms(2026, 12, 15, 0), zone))
+        // Across a year, and a reset day past the 28th is held at the 28th so February works.
+        assertEquals(day(2025, 12, 15), monthly.periodStart(ms(2026, 1, 2), zone))
+        assertEquals(day(2027, 2, 28), monthly.copy(resetDay = 31).periodStart(ms(2027, 3, 1), zone))
+        assertEquals(20_000_000_000L, monthly.ringBytes)
+        assertEquals(2.0, monthly.pricePerGb, 1e-9)
+        assertEquals("$2.00", monthly.money(monthly.cost(1_000_000_000)))
+        assertEquals("€1,234", Format.money(1234.4, "€"))
+        assertEquals("₹1,23,457", Format.money(123456.7, "₹"))
+
+        // A daily pack starts again at midnight.
+        assertEquals(day(2026, 12, 20), Plan().periodStart(ms(2026, 12, 20), zone))
+
+        // Unlimited: no ring, no money, nothing to warn about, and limits on single apps still count.
+        val unlimited = Plan(price = 50.0, kind = PlanKind.UNLIMITED)
+        assertNull(unlimited.ringBytes)
+        assertFalse(unlimited.showsCost)
+        assertEquals(0.0, unlimited.cost(5_000_000_000), 1e-9)
+        assertFalse(Plan(price = 0.0).showsCost)
+
+        // Roaming and hotspot Wi-Fi are shown on their own and never come out of the home plan.
+        val pkg = "com.a.app"
+        val flows = listOf(
+            flow(pkg, day0 + H, "a.com", net = NetType.MOBILE, up = 10_000_000, down = 10_000_000),
+            flow(pkg, day0 + 2 * H, "a.com", net = NetType.MOBILE_ROAMING, up = 30_000_000, down = 0),
+            flow(pkg, day0 + 3 * H, "a.com", net = NetType.WIFI_METERED, up = 0, down = 70_000_000),
+        )
+        assertFalse(Plan().counts(NetType.MOBILE_ROAMING))
+        assertFalse(Plan().counts(NetType.WIFI_METERED))
+        assertTrue(NetType.MOBILE_ROAMING.isMobile)
+        assertTrue(NetType.WIFI_METERED.isWifi)
+        val r = ReceiptBuilder.build("1 Dec", flows, ::label, ::country, Plan(), 90) { false }
+        assertEquals(20_000_000L, r.mobileBytes)
+        assertEquals(30_000_000L, r.roamingBytes)
+        assertEquals(70_000_000L, r.hotspotWifiBytes)
+        assertEquals("₹", r.money)
+        assertNull(ReceiptBuilder.build("1 Dec", flows, ::label, ::country, unlimited, 90) { false }.money)
+        // A per-app limit counts roaming (it costs more), but not hotspot Wi-Fi.
+        assertEquals(50_000_000L, Budgets.check(mapOf(pkg to 100_000_000L), flows, day0, Plan())[0].usedBytes)
     }
 
     @Test fun receiptAndCrowdReport() {

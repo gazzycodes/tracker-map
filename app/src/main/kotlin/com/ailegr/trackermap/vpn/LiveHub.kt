@@ -22,6 +22,10 @@ data class Today(
     val mobileBytes: Long = 0,
     /** The part of [mobileBytes] used on 5G. */
     val mobile5gBytes: Long = 0,
+    /** The part of [mobileBytes] used while roaming. */
+    val roamingBytes: Long = 0,
+    /** Data over a metered Wi-Fi, such as another phone's hotspot. */
+    val hotspotWifiBytes: Long = 0,
 )
 
 data class LiveSnapshot(

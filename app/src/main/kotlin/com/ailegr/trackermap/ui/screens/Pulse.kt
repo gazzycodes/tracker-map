@@ -141,10 +141,11 @@ private fun StatsCard(s: PulseState) {
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
-                Ring(s.mobileBytes.toFloat() / s.dailyPlanBytes.coerceAtLeast(1), Modifier.fillMaxSize(), width = 7.dp)
+                // An unlimited plan has nothing to fill against, so the ring stays empty and only shows usage.
+                Ring(if (s.ringBytes > 0) s.periodBytes.toFloat() / s.ringBytes else 0f, Modifier.fillMaxSize(), width = 7.dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Format.bytes(s.mobileBytes), style = Type.NumberSmall.copy(fontSize = 14.sp))
-                    Text(s.mobileCost, style = Type.Mono.copy(color = Palette.Amber, fontSize = 12.sp))
+                    Text(Format.bytes(if (s.ringBytes > 0) s.periodBytes else s.mobileBytes), style = Type.NumberSmall.copy(fontSize = 14.sp))
+                    s.mobileCost?.let { Text(it, style = Type.Mono.copy(color = Palette.Amber, fontSize = 12.sp)) }
                 }
             }
             Spacer(Modifier.width(16.dp))
@@ -155,17 +156,29 @@ private fun StatsCard(s: PulseState) {
         }
         Spacer(Modifier.size(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val wifi = (s.todayBytes - s.mobileBytes - s.free5gBytes).coerceAtLeast(0)
-            Text(
-                "Mobile data today, of your daily ${Format.bytes(s.dailyPlanBytes)}" +
-                    (if (s.free5gBytes > 0) " · 5G ${Format.bytes(s.free5gBytes)} not counted" else "") +
-                    if (wifi > 0) " · Wi-Fi ${Format.bytes(wifi)}" else "",
-                style = Type.Mono, modifier = Modifier.weight(1f),
-            )
+            Text(dataLine(s), style = Type.Mono, modifier = Modifier.weight(1f))
             if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))
             Spacer(Modifier.width(10.dp))
             Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
         }
+    }
+}
+
+/** One plain line on where today's data went, each kind of network on its own. */
+internal fun dataLine(s: PulseState): String {
+    val wifi = (s.todayBytes - s.mobileBytes - s.free5gBytes - s.roamingBytes - s.hotspotWifiBytes).coerceAtLeast(0)
+    return buildString {
+        append(
+            when {
+                s.ringBytes <= 0 -> "Mobile data today, unlimited plan"
+                s.periodLabel == "this month" -> "Mobile data this month, of ${Format.bytes(s.ringBytes)}"
+                else -> "Mobile data today, of your daily ${Format.bytes(s.ringBytes)}"
+            },
+        )
+        if (s.free5gBytes > 0) append(" · 5G ${Format.bytes(s.free5gBytes)} not counted")
+        if (s.roamingBytes > 0) append(" · Roaming ${Format.bytes(s.roamingBytes)}")
+        if (s.hotspotWifiBytes > 0) append(" · Hotspot ${Format.bytes(s.hotspotWifiBytes)}")
+        if (wifi > 0) append(" · Wi-Fi ${Format.bytes(wifi)}")
     }
 }
 

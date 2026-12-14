@@ -134,10 +134,36 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     private fun counted(t: com.ailegr.trackermap.vpn.Today) =
         if (graph.settings.now.unlimited5g) t.mobileBytes - t.mobile5gBytes else t.mobileBytes
 
+    /**
+     * Data the plan counted earlier in the current allowance, before today (a monthly plan only).
+     * Read once from the database when the period, the day or the 5G setting changes.
+     */
+    @Volatile private var earlierInPeriod: Pair<String, Long> = "" to 0L
+
+    private fun earlierInPeriodBytes(plan: com.ailegr.trackermap.core.insight.Plan): Long {
+        if (plan.kind != com.ailegr.trackermap.core.insight.PlanKind.PER_MONTH) return 0
+        val now = System.currentTimeMillis()
+        val zone = java.time.ZoneId.systemDefault()
+        val from = plan.periodStart(now, zone)
+        val to = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        val key = "$from|$to|${plan.unlimited5g}"
+        val cached = earlierInPeriod
+        if (cached.first == key) return cached.second
+        earlierInPeriod = key to cached.second.takeIf { cached.first.startsWith("$from|") && cached.first.endsWith("|${plan.unlimited5g}") }.let { it ?: 0L }
+        viewModelScope.launch(Dispatchers.IO) {
+            val nets = NetType.entries.filter { plan.counts(it) }
+            val bytes = runCatching { if (to > from) graph.db.bytesOn(nets, from, to) else 0L }.getOrDefault(0L)
+            earlierInPeriod = key to bytes
+            withContext(Dispatchers.Main) { updatePulse() }
+        }
+        return earlierInPeriod.second
+    }
+
     private fun updatePulse() {
         val s = graph.live.snapshot.value
         val intel = graph.intelOrEmpty
         val t = s.today
+        val plan = graph.settings.now.plan
         val alerts = _alerts.value
         _pulse.value = PulseState(
             vpnOn = s.status == VpnStatus.ON,
@@ -147,8 +173,15 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             companies = t.companies.size, countries = t.countries.size, apps = t.apps.size,
             upRate = s.upRate, downRate = s.downRate, todayBytes = t.bytes,
             mobileBytes = counted(t), free5gBytes = t.mobileBytes - counted(t),
-            mobileCost = Format.rupees(graph.settings.now.plan.cost(counted(t))),
-            dailyPlanBytes = (graph.settings.now.planGbPerDay * 1e9).toLong(),
+            roamingBytes = t.roamingBytes, hotspotWifiBytes = t.hotspotWifiBytes,
+            mobileCost = plan.takeIf { it.showsCost }?.let { it.money(it.cost(counted(t))) },
+            periodBytes = counted(t) + earlierInPeriodBytes(plan),
+            ringBytes = plan.ringBytes ?: 0,
+            periodLabel = when (plan.kind) {
+                com.ailegr.trackermap.core.insight.PlanKind.PER_DAY -> "today"
+                com.ailegr.trackermap.core.insight.PlanKind.PER_MONTH -> "this month"
+                com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED -> ""
+            },
             phoneScore = _pulse.value.phoneScore,
             arcs = s.arcs,
             topAlerts = alerts.sortedWith(compareByDescending<AlertUi> { it.severity }).take(3),
@@ -310,7 +343,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             permissions = info?.permissions?.map(Perm::label)?.sorted().orEmpty(),
             nightUpload = flows.filter { !it.screenOn }.sumOf { it.bytesUp },
             totalUp = flows.sumOf { it.bytesUp }, totalDown = flows.sumOf { it.bytesDown },
-            mobileCost = Format.rupees(plan.cost(mobile)),
+            mobileCost = plan.takeIf { it.showsCost }?.let { it.money(it.cost(mobile)) },
             controls = AppControls(
                 blockedAlways = appRule(When.ALWAYS), blockedMobile = appRule(When.ON_MOBILE), blockedScreenOff = appRule(When.SCREEN_OFF),
                 quarantined = pkg in db.quarantined(), budgetMb = ((db.budgets()[pkg] ?: 0L) / 1_000_000).toInt(),
@@ -328,6 +361,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             blockQuic = p.blockQuic, blockTrackers = p.blockTrackers,
             fullBlockingAvailable = StoreConfig.blockingLevel == BlockingLevel.FULL,
             quarantineNewApps = p.quarantineNewApps, planRupees = p.planRupees, planGbPerDay = p.planGbPerDay, planDays = p.planDays,
+            planKind = p.planKind, planGbPerMonth = p.planGbPerMonth, planResetDay = p.planResetDay, currency = p.currency,
             unlimited5g = p.unlimited5g,
             phoneAccess = app.checkSelfPermission(android.Manifest.permission.READ_PHONE_STATE) == android.content.pm.PackageManager.PERMISSION_GRANTED,
             notifyNewTrackers = p.notifyNewTrackers, notifyNight = p.notifyNight, notifySafety = p.notifySafety,
@@ -452,6 +486,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             it.copy(
                 blockQuic = n.blockQuic, blockTrackers = n.blockTrackers && n.fullBlockingAvailable, quarantineNewApps = n.quarantineNewApps,
                 planRupees = n.planRupees, planGbPerDay = n.planGbPerDay, planDays = n.planDays, unlimited5g = n.unlimited5g,
+                planKind = n.planKind, planGbPerMonth = n.planGbPerMonth, planResetDay = n.planResetDay.coerceIn(1, 28),
+                currency = n.currency.trim().take(4).ifEmpty { it.currency },
                 notifyNewTrackers = n.notifyNewTrackers, notifyNight = n.notifyNight, notifySafety = n.notifySafety,
                 crowdOptIn = n.crowdOptIn, crowdServer = n.crowdServer.trim(), capturePcap = n.capturePcap, desktopServer = n.desktopServer,
             )

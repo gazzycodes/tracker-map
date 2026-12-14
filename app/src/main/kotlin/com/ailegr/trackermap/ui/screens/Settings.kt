@@ -15,6 +15,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import com.ailegr.trackermap.core.insight.PlanKind
+import com.ailegr.trackermap.core.insight.Plan
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,18 +47,45 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
         item { SectionLabel("Your mobile plan") }
         item {
             GlassCard(Modifier.fillMaxWidth()) {
-                Text("Used to count data in rupees.", color = Palette.Muted, fontSize = 13.sp)
-                PlanChoices("Price", listOf(155.0, 199.0, 249.0, 299.0, 349.0, 449.0, 599.0), s.planRupees, { "₹" + it.toInt() }) { v -> set { it.copy(planRupees = v) } }
-                PlanChoices("Data a day", listOf(1.0, 1.5, 2.0, 2.5, 3.0), s.planGbPerDay, { "${trim(it)} GB" }) { v -> set { it.copy(planGbPerDay = v) } }
-                PlanChoices("Days", listOf(28.0, 30.0, 56.0, 84.0), s.planDays.toDouble(), { "${it.toInt()}" }) { v -> set { it.copy(planDays = v.toInt()) } }
-                val perGb = s.planRupees / (s.planGbPerDay * s.planDays).coerceAtLeast(0.1)
-                KeyValue("So 1 GB costs you", Format.rupees(perGb), Palette.Amber)
+                Text(
+                    "For the SIM that carries your mobile data, with any phone company. Wi-Fi, hotspots and roaming are shown on their own and never taken out of it.",
+                    color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp,
+                )
+                Text("My data is", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("A daily limit", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
+                    Pill("A monthly limit", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
+                    Pill("Unlimited", s.planKind == PlanKind.UNLIMITED) { set { it.copy(planKind = PlanKind.UNLIMITED) } }
+                }
+                when (s.planKind) {
+                    PlanKind.PER_DAY -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberField("GB a day", s.planGbPerDay, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerDay = v) } }
+                        NumberField("Days the pack lasts", s.planDays.toDouble(), Modifier.weight(1f), min = 1.0, whole = true) { v -> set { it.copy(planDays = v.toInt()) } }
+                    }
+                    PlanKind.PER_MONTH -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberField("GB a month", s.planGbPerMonth, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerMonth = v) } }
+                        NumberField("Starts again on day", s.planResetDay.toDouble(), Modifier.weight(1f), min = 1.0, max = 28.0, whole = true) { v -> set { it.copy(planResetDay = v.toInt()) } }
+                    }
+                    PlanKind.UNLIMITED -> Text(
+                        "Tracker Map shows how much you use, with no plan warnings. Limits you set for single apps still work.",
+                        color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (s.planKind != PlanKind.UNLIMITED) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NumberField(if (s.planKind == PlanKind.PER_DAY) "Price of the pack" else "Price a month", s.planRupees, Modifier.weight(2f), min = 0.0) { v -> set { it.copy(planRupees = v) } }
+                        TextSetting("Currency", s.currency, Modifier.weight(1f)) { v -> set { it.copy(currency = v) } }
+                    }
+                    val plan = Plan(s.planRupees, s.planGbPerDay, s.planDays, s.unlimited5g, s.planKind, s.planGbPerMonth, s.planResetDay, s.currency)
+                    if (plan.showsCost) KeyValue("So 1 GB costs you", plan.money(plan.pricePerGb), Palette.Amber)
+                    else Text("Leave the price at 0 to see data only, without money.", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                }
                 val askPhone = androidx.activity.compose.rememberLauncherForActivityResult(
                     androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
                 ) { actions.phoneAccessChanged() }
                 ToggleRow(
                     "My plan has unlimited 5G",
-                    "Data used while your phone shows 5G is shown on its own and not counted against your daily data or in rupees. Works with any SIM company.",
+                    "Data used while your phone shows 5G is shown on its own and not counted against your plan or its cost. Works with any phone company.",
                     s.unlimited5g,
                 ) { v ->
                     set { it.copy(unlimited5g = v) }
@@ -142,10 +171,33 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
 
 private fun trim(d: Double) = if (d == d.toInt().toDouble()) d.toInt().toString() else d.toString()
 
+/** A typed number that is saved as soon as it is valid, so any plan anywhere fits. */
 @Composable
-private fun PlanChoices(label: String, options: List<Double>, current: Double, fmt: (Double) -> String, onPick: (Double) -> Unit) {
-    Text(label, color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (o in options) Pill(fmt(o), kotlin.math.abs(o - current) < 0.01) { onPick(o) }
-    }
+private fun NumberField(label: String, value: Double, modifier: Modifier, min: Double, max: Double = 1e7, whole: Boolean = false, onValue: (Double) -> Unit) {
+    val shown = if (whole) value.toInt().toString() else trim(value)
+    var text by remember { mutableStateOf(shown) }
+    // Follow a change made elsewhere, but leave half-typed numbers like "2." alone.
+    androidx.compose.runtime.LaunchedEffect(shown) { if (text.replace(',', '.').toDoubleOrNull() != value) text = shown }
+    val parsed = text.replace(',', '.').toDoubleOrNull()
+    val ok = parsed != null && parsed in min..max && (!whole || parsed % 1.0 == 0.0)
+    OutlinedTextField(
+        text, { t -> text = t; t.replace(',', '.').toDoubleOrNull()?.takeIf { it in min..max && (!whole || it % 1.0 == 0.0) }?.let(onValue) },
+        label = { Text(label, fontSize = 12.sp) }, singleLine = true, isError = !ok,
+        keyboardOptions = KeyboardOptions(keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal),
+        modifier = modifier.padding(top = 8.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+    )
 }
+
+@Composable
+private fun TextSetting(label: String, value: String, modifier: Modifier, onValue: (String) -> Unit) {
+    var text by remember { mutableStateOf(value) }
+    androidx.compose.runtime.LaunchedEffect(value) { if (text.trim() != value) text = value }
+    OutlinedTextField(
+        text, { t -> text = t.take(4); if (text.isNotBlank()) onValue(text.trim()) },
+        label = { Text(label, fontSize = 12.sp) }, singleLine = true,
+        modifier = modifier.padding(top = 8.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+    )
+}
+

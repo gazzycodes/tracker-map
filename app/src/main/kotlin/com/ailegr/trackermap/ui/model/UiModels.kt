@@ -66,9 +66,18 @@ data class PulseState(
     val mobileBytes: Long = 0,
     /** Mobile data on 5G that an unlimited-5G plan doesn't count. */
     val free5gBytes: Long = 0,
-    val mobileCost: String = "₹0",
-    /** The plan's daily allowance, for the data ring. */
-    val dailyPlanBytes: Long = 2_000_000_000,
+    /** Mobile data used while roaming today, shown apart from the home plan. */
+    val roamingBytes: Long = 0,
+    /** Wi-Fi that is metered, like another phone's hotspot. */
+    val hotspotWifiBytes: Long = 0,
+    /** What the counted data cost, in the plan's currency; null when the plan has no price per GB. */
+    val mobileCost: String? = null,
+    /** Data the plan counted in its current allowance: today, or this month so far. */
+    val periodBytes: Long = 0,
+    /** The allowance the ring fills against; 0 for an unlimited plan. */
+    val ringBytes: Long = 2_000_000_000,
+    /** "today" for a daily pack, "this month" for a monthly plan, "" for unlimited. */
+    val periodLabel: String = "today",
     val phoneScore: Int = 100,
     val homeLat: Double = 22.57,
     val homeLon: Double = 88.36,
@@ -160,7 +169,8 @@ data class AppDetailState(
     val nightUpload: Long = 0,
     val totalUp: Long = 0,
     val totalDown: Long = 0,
-    val mobileCost: String = "",
+    /** Mobile data cost in the plan's currency; null when the plan has no price per GB. */
+    val mobileCost: String? = null,
     val controls: AppControls = AppControls(),
     val loading: Boolean = true,
 )
@@ -209,9 +219,14 @@ data class SettingsState(
     val blockTrackers: Boolean = false,
     val fullBlockingAvailable: Boolean = true,
     val quarantineNewApps: Boolean = false,
+    /** The plan's price in [currency]; 0 hides money. */
     val planRupees: Double = 299.0,
     val planGbPerDay: Double = 2.0,
     val planDays: Int = 28,
+    val planKind: com.ailegr.trackermap.core.insight.PlanKind = com.ailegr.trackermap.core.insight.PlanKind.PER_DAY,
+    val planGbPerMonth: Double = 30.0,
+    val planResetDay: Int = 1,
+    val currency: String = "₹",
     /** The plan doesn't count data on 5G. */
     val unlimited5g: Boolean = false,
     /** Phone access granted, so the app can tell 5G from 4G. */

@@ -52,7 +52,7 @@ fun OnboardingScreen(pulse: PulseState, actions: UiActions) {
                     )
                     1 -> Page(
                         "Catch what others miss",
-                        "Know when an update adds trackers, which app uploaded at 3 AM, what your data costs in rupees, and whether a loan app just copied your contacts.",
+                        "Know when an update adds trackers, which app uploaded at 3 AM, what your mobile data costs, and whether a loan app just copied your contacts.",
                     )
                     else -> Disclosure()
                 }

@@ -2,6 +2,7 @@ package com.ailegr.trackermap.data
 
 import android.content.Context
 import com.ailegr.trackermap.core.insight.Plan
+import com.ailegr.trackermap.core.insight.PlanKind
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,12 @@ data class Prefs(
     val vpnWanted: Boolean = false,
     /** Drop QUIC so apps fall back to TCP, where we can read the server name. */
     val blockQuic: Boolean = true,
+    /** The plan's price in [currency]; 0 means don't show money. The stored key still says rupees. */
     val planRupees: Double = 299.0,
+    val planKind: PlanKind = PlanKind.PER_DAY,
+    val planGbPerMonth: Double = 30.0,
+    val planResetDay: Int = 1,
+    val currency: String = "₹",
     val planGbPerDay: Double = 2.0,
     val planDays: Int = 28,
     /** The plan doesn't count data used on 5G (Jio, Airtel and others offer this). */
@@ -35,11 +41,30 @@ data class Prefs(
     /** The person chose Private DNS on purpose (e.g. for ad blocking) and hid the note about it. */
     val privateDnsNoteHidden: Boolean = false,
 ) {
-    val plan get() = Plan(planRupees, planGbPerDay, planDays, unlimited5g)
+    val plan get() = Plan(planRupees, planGbPerDay, planDays, unlimited5g, planKind, planGbPerMonth, planResetDay, currency)
 }
 
-class Settings(context: Context) {
+class Settings(private val context: Context) {
     private val sp = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    /**
+     * What a new person sees before touching the plan: an Indian prepaid pack (2 GB a day, 28 days) on an
+     * Indian SIM, which is what this build has always assumed; elsewhere an unlimited plan that just shows
+     * usage, with the local currency ready for when they add a price.
+     */
+    private val country: String by lazy {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as android.telephony.TelephonyManager?
+        listOf(tm?.simCountryIso, tm?.networkCountryIso, java.util.Locale.getDefault().country)
+            .firstOrNull { !it.isNullOrBlank() }?.uppercase(java.util.Locale.ROOT) ?: ""
+    }
+    private val india get() = country == "IN"
+    private val localCurrency: String by lazy {
+        if (india) "₹" else runCatching {
+            java.util.Currency.getInstance(java.util.Locale("", country)).getSymbol(java.util.Locale.getDefault())
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "₹"
+    }
+    // Someone who already set a plan in an earlier build keeps a daily pack.
+    private val defaultKind get() = if (india || sp.contains("plan_rupees")) PlanKind.PER_DAY else PlanKind.UNLIMITED
     private val state = MutableStateFlow(read())
     val prefs: StateFlow<Prefs> = state.asStateFlow()
     val now: Prefs get() = state.value
@@ -57,7 +82,11 @@ class Settings(context: Context) {
         disclosureAccepted = sp.getBoolean("disclosure", false),
         vpnWanted = sp.getBoolean("vpn_wanted", false),
         blockQuic = sp.getBoolean("block_quic", true),
-        planRupees = sp.getFloat("plan_rupees", 299f).toDouble(),
+        planRupees = sp.getFloat("plan_rupees", if (india || sp.contains("plan_rupees")) 299f else 0f).toDouble(),
+        planKind = sp.getString("plan_kind", null)?.let { k -> PlanKind.entries.firstOrNull { it.name == k } } ?: defaultKind,
+        planGbPerMonth = sp.getFloat("plan_gb_month", 30f).toDouble(),
+        planResetDay = sp.getInt("plan_reset_day", 1),
+        currency = sp.getString("currency", null) ?: localCurrency,
         planGbPerDay = sp.getFloat("plan_gb_day", 2f).toDouble(),
         planDays = sp.getInt("plan_days", 28),
         unlimited5g = sp.getBoolean("unlimited_5g", false),
@@ -86,6 +115,10 @@ class Settings(context: Context) {
             .putFloat("plan_rupees", p.planRupees.toFloat())
             .putFloat("plan_gb_day", p.planGbPerDay.toFloat())
             .putInt("plan_days", p.planDays)
+            .putString("plan_kind", p.planKind.name)
+            .putFloat("plan_gb_month", p.planGbPerMonth.toFloat())
+            .putInt("plan_reset_day", p.planResetDay.coerceIn(1, 28))
+            .putString("currency", p.currency)
             .putBoolean("unlimited_5g", p.unlimited5g)
             .putBoolean("quarantine_new", p.quarantineNewApps)
             .putBoolean("block_trackers", p.blockTrackers)

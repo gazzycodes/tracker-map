@@ -81,6 +81,11 @@ data class Receipt(
     val mobileCost: Double,
     /** Mobile data on 5G that the plan doesn't count (unlimited 5G). */
     val free5gBytes: Long = 0,
+    val roamingBytes: Long = 0,
+    /** Data over a metered Wi-Fi, such as another phone's hotspot. */
+    val hotspotWifiBytes: Long = 0,
+    /** Currency symbol when the plan has a price per GB; null hides money. */
+    val money: String? = "₹",
     val totalBytes: Long,
     val phoneScore: Int,
 ) {
@@ -118,6 +123,8 @@ object ReceiptBuilder {
         val trackerByApp = flows.filter { it.isTracker && it.packageName != null }.groupingBy { it.packageName!! }.eachCount()
         val mobile = flows.filter { plan.counts(it.net) }.sumOf { it.bytes }
         val free5g = flows.filter { plan.free(it.net) }.sumOf { it.bytes }
+        val roaming = flows.filter { it.net == NetType.MOBILE_ROAMING }.sumOf { it.bytes }
+        val hotspot = flows.filter { it.net == NetType.WIFI_METERED }.sumOf { it.bytes }
         return Receipt(
             dateLabel = dateLabel,
             connections = flows.size,
@@ -133,6 +140,9 @@ object ReceiptBuilder {
             mobileBytes = mobile,
             mobileCost = plan.cost(mobile),
             free5gBytes = free5g,
+            roamingBytes = roaming,
+            hotspotWifiBytes = hotspot,
+            money = if (plan.showsCost) plan.currency else null,
             totalBytes = flows.sumOf { it.bytes },
             phoneScore = phoneScore,
         )
@@ -146,6 +156,7 @@ data class WeeklyReport(
     val mobileCost: Double,
     val blocked: Int,
     val firstContacts: Int,
+    val currency: String? = "₹",
 ) {
     val summary: String get() {
         val trackers = receipts.sumOf { it.trackerConnections }
@@ -154,7 +165,7 @@ data class WeeklyReport(
             append("This week your phone made ${receipts.sumOf { it.connections }} connections, $trackers of them to trackers.")
             if (blocked > 0) append(" Tracker Map blocked $blocked.")
             if (worst != null) append(" The least private app was ${worst.packageName} (grade ${worst.grade}).")
-            if (mobileCost >= 1) append(" Mobile data cost about ${Format.rupees(mobileCost)}.")
+            if (mobileCost >= 1 && currency != null) append(" Mobile data cost about ${Format.money(mobileCost, currency)}.")
         }
     }
 }

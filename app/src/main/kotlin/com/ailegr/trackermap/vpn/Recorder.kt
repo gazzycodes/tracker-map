@@ -88,6 +88,8 @@ class Recorder(
             bytes = flows.sumOf { it.bytes },
             mobileBytes = flows.filter { it.net.isMobile }.sumOf { it.bytes },
             mobile5gBytes = flows.filter { it.net == NetType.MOBILE_5G }.sumOf { it.bytes },
+            roamingBytes = flows.filter { it.net == NetType.MOBILE_ROAMING }.sumOf { it.bytes },
+            hotspotWifiBytes = flows.filter { it.net == NetType.WIFI_METERED }.sumOf { it.bytes },
         )
     }
 
@@ -154,9 +156,13 @@ class Recorder(
                 }
             }
         }
-        today = today.copy(bytes = today.bytes + upTick + downTick,
-            mobileBytes = today.mobileBytes + if (device.net.isMobile) upTick + downTick else 0,
-            mobile5gBytes = today.mobile5gBytes + if (device.net == NetType.MOBILE_5G) upTick + downTick else 0)
+        val n = device.net
+        val tick = upTick + downTick
+        today = today.copy(bytes = today.bytes + tick,
+            mobileBytes = today.mobileBytes + if (n.isMobile) tick else 0,
+            mobile5gBytes = today.mobile5gBytes + if (n == NetType.MOBILE_5G) tick else 0,
+            roamingBytes = today.roamingBytes + if (n == NetType.MOBILE_ROAMING) tick else 0,
+            hotspotWifiBytes = today.hotspotWifiBytes + if (n == NetType.WIFI_METERED) tick else 0)
         active.values.removeAll { it.ended && it.rowId != 0L && !it.dirty }
 
         val secs = ((nowMs - lastFlushMs).coerceIn(500, 10_000)) / 1000.0

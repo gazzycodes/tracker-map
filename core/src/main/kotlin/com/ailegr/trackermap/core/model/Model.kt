@@ -5,8 +5,13 @@ package com.ailegr.trackermap.core.model
  * MOBILE_5G is mobile data while the phone showed 5G; many plans (Jio, Airtel and others) don't count it.
  * New values go at the end: the database stores the position.
  */
-enum class NetType { WIFI, MOBILE, OTHER, NONE, MOBILE_5G;
-    val isMobile: Boolean get() = this == MOBILE || this == MOBILE_5G
+enum class NetType { WIFI, MOBILE, OTHER, NONE, MOBILE_5G,
+    /** Mobile data while roaming: usually billed apart from the home plan. */
+    MOBILE_ROAMING,
+    /** A Wi-Fi that Android marks as metered, such as another phone's hotspot: someone's data plan pays. */
+    WIFI_METERED;
+    val isMobile: Boolean get() = this == MOBILE || this == MOBILE_5G || this == MOBILE_ROAMING
+    val isWifi: Boolean get() = this == WIFI || this == WIFI_METERED
 }
 
 /** Permissions we care about because they expose personal data. Stored as short keys. */

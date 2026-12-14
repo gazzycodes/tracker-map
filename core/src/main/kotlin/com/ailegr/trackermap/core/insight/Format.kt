@@ -12,6 +12,16 @@ object Format {
         else -> String.format(Locale.US, "%.2f GB", b / 1_000_000_000.0)
     }
 
+    /**
+     * Money in the person's currency symbol. ₹ uses Indian grouping (₹1,23,456); others group in
+     * thousands (£1,234). Decimals only below 10.
+     */
+    fun money(amount: Double, symbol: String): String {
+        if (symbol == "₹") return rupees(amount)
+        if (amount < 10) return symbol + String.format(Locale.US, "%.2f", amount)
+        return symbol + String.format(Locale.US, "%,d", Math.round(amount))
+    }
+
     /** ₹ with Indian grouping: ₹1,23,456. Paise only below ₹10. */
     fun rupees(amount: Double): String {
         if (amount < 10) return "₹" + String.format(Locale.US, "%.2f", amount)

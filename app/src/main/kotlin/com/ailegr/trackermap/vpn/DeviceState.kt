@@ -169,8 +169,9 @@ class DeviceState(private val context: Context) {
         val cell = active?.takeIf { it.isCell() }
         baseNet = when {
             active == null -> NetType.NONE
-            active === wifi -> NetType.WIFI
-            active === cell -> NetType.MOBILE
+            // Another phone's hotspot or a pay-per-use Wi-Fi: Android marks it metered.
+            active === wifi -> if (active.first!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) NetType.WIFI else NetType.WIFI_METERED
+            active === cell -> if (active.first!!.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)) NetType.MOBILE else NetType.MOBILE_ROAMING
             else -> NetType.OTHER
         }
         if (baseNet == NetType.MOBILE && want5g) runCatching { refreshTelephony(true) }  // the data SIM may have changed

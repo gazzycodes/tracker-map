@@ -391,14 +391,25 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         else writableDatabase.insertWithOnConflict("budgets", null, ContentValues().apply { put("pkg", pkg); put("limit_bytes", limitBytes) }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    private fun netsIn(nets: Collection<NetType>) = nets.joinToString(",", "(", ")") { it.ordinal.toString() }.ifEmpty { "(-1)" }
+
     /**
-     * Mobile-data bytes per app since [fromMs] that the plan counts, in SQL so it stays cheap with big
-     * histories. 5G is left out when the plan has unlimited 5G.
+     * Mobile-data bytes per app since [fromMs] for the per-app daily limits, in SQL so it stays cheap
+     * with big histories. Free 5G (an unlimited-5G plan) is left out; roaming counts.
      */
-    fun mobileBytesByApp(fromMs: Long, count5g: Boolean = true): Map<String, Long> = readableDatabase.rawQuery(
-        "SELECT pkg, SUM(up + down) FROM flows WHERE start >= ? AND (net = ? OR net = ?) AND pkg IS NOT NULL GROUP BY pkg",
-        arrayOf(fromMs.toString(), NetType.MOBILE.ordinal.toString(), (if (count5g) NetType.MOBILE_5G else NetType.MOBILE).ordinal.toString()),
-    ).use { c -> c.list { it.getString(0) to it.getLong(1) }.toMap() }
+    fun mobileBytesByApp(fromMs: Long, count5g: Boolean = true): Map<String, Long> {
+        val nets = NetType.entries.filter { it.isMobile && (count5g || it != NetType.MOBILE_5G) }
+        return readableDatabase.rawQuery(
+            "SELECT pkg, SUM(up + down) FROM flows WHERE start >= ? AND net IN ${netsIn(nets)} AND pkg IS NOT NULL GROUP BY pkg",
+            arrayOf(fromMs.toString()),
+        ).use { c -> c.list { it.getString(0) to it.getLong(1) }.toMap() }
+    }
+
+    /** All bytes on the given networks between two times: the month so far for a monthly plan. */
+    fun bytesOn(nets: Collection<NetType>, fromMs: Long, toMs: Long): Long = readableDatabase.rawQuery(
+        "SELECT COALESCE(SUM(up + down), 0) FROM flows WHERE start >= ? AND start < ? AND net IN ${netsIn(nets)}",
+        arrayOf(fromMs.toString(), toMs.toString()),
+    ).use { c -> if (c.moveToFirst()) c.getLong(0) else 0L }
 
     fun quarantined(): Set<String> = readableDatabase.query("quarantine", null, null, null, null, null, null)
         .use { c -> c.list { it.str("pkg")!! }.toSet() }
