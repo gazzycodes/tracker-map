@@ -79,6 +79,11 @@ object H {
             swipeUp()
             if (device.wait(Until.hasObject(sel), 1_000)) runCatching { settled(sel) }.getOrNull()?.let { return it }
         }
+        // A fling can carry the list past the text: look back up too.
+        if (scroll) repeat(14) {
+            swipeDown()
+            if (device.wait(Until.hasObject(sel), 1_000)) runCatching { settled(sel) }.getOrNull()?.let { return it }
+        }
         dump("missing-" + text.take(20).replace(Regex("[^A-Za-z0-9]"), "_"))
         throw AssertionError("Text not on screen: \"$text\"")
     }
@@ -116,6 +121,11 @@ object H {
             }
             catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5)) }
         }
+    }
+
+    fun swipeDown() {
+        val w = device.displayWidth; val h = device.displayHeight
+        device.swipe(w / 2, (h * 0.35).toInt(), w / 2, (h * 0.65).toInt(), 20)
     }
 
     fun swipeUp() {
