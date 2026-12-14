@@ -528,7 +528,9 @@ class E2eTest {
             assertTrue("this month's earlier mobile data not counted: $earlier", earlier >= 2_000_000_000L)
             // Unlimited: usage only, no ring and no money.
             H.launch(); tab("More"); tab("More"); tap("Settings")
-            tap("Unlimited")
+            // The pill's own text exactly: "My plan has unlimited 5G" further down also says unlimited.
+            H.scrollToTop()
+            H.click(By.text("Unlimited"))
             waitUntil("plan set to unlimited", 10_000) { graph.settings.now.planKind == com.ailegr.trackermap.core.insight.PlanKind.UNLIMITED }
             H.launch(); tab("Pulse")
             find("unlimited plan", 15_000)
@@ -536,7 +538,7 @@ class E2eTest {
         } finally {
             graph.settings.update {
                 it.copy(planKind = before.planKind, planGbPerMonth = before.planGbPerMonth, planResetDay = before.planResetDay,
-                    planRupees = before.planRupees, currency = before.currency)
+                    planRupees = before.planRupees, currency = before.currency, unlimited5g = before.unlimited5g)
             }
         }
         expectAllowed("after changing the plan")

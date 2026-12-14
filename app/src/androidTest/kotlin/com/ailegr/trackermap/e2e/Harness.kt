@@ -108,12 +108,13 @@ object H {
 
     /** Live numbers redraw the screen often; a row found a moment ago can be redrawn before the tap lands. */
     fun tap(text: String, timeoutMs: Long = 8_000) {
-        for (attempt in 1..8) {
+        // On a busy screen several finds in a row can each be redrawn before their place is read, so try for a while.
+        for (attempt in 1..20) {
             try {
                 val b = find(text, timeoutMs).visibleBounds
                 device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
             }
-            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 8) throw e; Thread.sleep(150L * attempt) }
+            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5)) }
         }
     }
 
