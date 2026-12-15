@@ -84,6 +84,15 @@
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
+        <service
+            android:name=".work.WatchdogJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name=".notify.StatusDismissedReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".work.BootReceiver"
             android:exported="false">

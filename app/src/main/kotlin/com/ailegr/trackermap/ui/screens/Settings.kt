@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -116,6 +118,23 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                 Text(
                     "On Motorola, Xiaomi, Samsung and OnePlus phones, also set Battery to Unrestricted in App settings.",
                     color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp),
+                )
+                Spacer(Modifier.height(12.dp))
+                KeyValue(
+                    "Always-on VPN",
+                    when (s.alwaysOn) { true -> "On"; false -> "Off"; null -> "Unknown" },
+                    if (s.alwaysOn == true) Palette.Cyan else Palette.Muted,
+                )
+                Text(
+                    if (s.alwaysOn == true) "Android itself keeps Tracker Map running and restarts it if it stops."
+                    else "The strongest setting: Android itself restarts Tracker Map if it stops. In VPN settings, tap the gear next to Tracker Map and turn on Always-on VPN.",
+                    color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
+                )
+                if (s.alwaysOn != true) Row(Modifier.padding(top = 10.dp)) {
+                    ActionButton("VPN settings", Palette.Muted) { actions.openSystemSettings(SystemScreen.VPN) }
+                }
+                if (s.lastStop != null) Text(
+                    s.lastStop, color = Palette.Amber, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 10.dp),
                 )
             }
         }

@@ -257,6 +257,10 @@ data class SettingsState(
     val dataNotice: String = "",
     /** Android lets the app run in the background without battery limits. */
     val batteryExempt: Boolean = true,
+    /** Android's own Always-on VPN is set for Tracker Map; null when monitoring is off and it can't be read. */
+    val alwaysOn: Boolean? = null,
+    /** When Android last stopped monitoring, in a sentence; null if it never has. */
+    val lastStop: String? = null,
     val notificationsAllowed: Boolean = true,
     /** What the SIM says, for the setup: country code and phone company. */
     val simCountry: String = "",

@@ -44,7 +44,13 @@ class Notifier(private val context: Context) {
     @Volatile private var lastStatus: android.app.Notification? = null
 
     /** Shows the status notification again, e.g. right after the person allows notifications, instead of up to 30 s later. */
-    fun repostStatus() { lastStatus?.let { runCatching { nm.notify(STATUS_ID, it) } } }
+    fun repostStatus() {
+        val n = lastStatus ?: run {
+            val t = TrackerMapApp.graph.live.snapshot.value.today
+            statusNotification(context, "${t.connections} connections · ${t.trackers} to trackers", null)
+        }
+        runCatching { nm.notify(STATUS_ID, n) }
+    }
 
     /** Forgets the status text once monitoring stops, so it isn't shown again by mistake. */
     fun forgetStatus() { lastStatus = null }
@@ -60,6 +66,7 @@ class Notifier(private val context: Context) {
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(open)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .build())
     }
 
@@ -103,6 +110,9 @@ class Notifier(private val context: Context) {
         const val STATUS_ID = 1
         const val STOPPED_ID = 2
 
+        /** How many times the status came back after being swiped away; read by the end-to-end tests. */
+        @Volatile var repostedAfterSwipe = 0
+
         fun statusNotification(context: Context, text: String, sub: String?): Notification {
             val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             val stop = PendingIntent.getService(
@@ -116,9 +126,21 @@ class Notifier(private val context: Context) {
                 .apply { if (sub != null) setSubText(sub) }
                 .setContentIntent(open)
                 .setOngoing(true)
+                // Android 14+ lets people swipe this away; while monitoring runs it comes straight back.
+                .setDeleteIntent(PendingIntent.getBroadcast(context, 3, Intent(context, StatusDismissedReceiver::class.java), PendingIntent.FLAG_IMMUTABLE))
                 .setShowWhen(false)
                 .addAction(Notification.Action.Builder(null, "Turn off", stop).build())
                 .build()
+        }
+    }
+}
+
+/** The "watching" notification was swiped away: show it again while monitoring is on, so it's never silently off. */
+class StatusDismissedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (TrackerVpnService.isRunning()) {
+            TrackerMapApp.graph.notifier.repostStatus()
+            Notifier.repostedAfterSwipe++
         }
     }
 }

@@ -1,0 +1,136 @@
+package com.ailegr.trackermap.work
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.net.VpnService
+import android.os.SystemClock
+import android.util.Log
+import com.ailegr.trackermap.TrackerMapApp
+import com.ailegr.trackermap.vpn.TrackerVpnService
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/**
+ * Brings monitoring back when Android (or a phone maker's battery saver) killed it while it was meant to be on.
+ * Runs every 15 minutes, and shortly after the service dies or the app is swiped away. It never turns monitoring
+ * on if the person turned it off: that clears "wanted".
+ */
+class WatchdogJob : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        Watchdog.check(this)
+        return false
+    }
+
+    override fun onStopJob(params: JobParameters) = false
+
+    companion object {
+        const val PERIODIC_ID = 4202
+        const val SOON_ID = 4203
+
+        fun schedule(context: Context) {
+            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            if (js.getPendingJob(PERIODIC_ID) != null) return
+            runCatching {
+                js.schedule(
+                    JobInfo.Builder(PERIODIC_ID, ComponentName(context, WatchdogJob::class.java))
+                        .setPeriodic(15 * 60_000L)
+                        .setPersisted(true)
+                        .build(),
+                )
+            }
+        }
+
+        /** A one-off check a few seconds from now, e.g. right after the service died. */
+        fun runSoon(context: Context, delayMs: Long = 5_000) {
+            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            runCatching {
+                js.schedule(
+                    JobInfo.Builder(SOON_ID, ComponentName(context, WatchdogJob::class.java))
+                        .setMinimumLatency(delayMs)
+                        .setOverrideDeadline(delayMs + 60_000)
+                        .build(),
+                )
+            }
+        }
+    }
+}
+
+object Watchdog {
+    /** Restarts monitoring if it is wanted and not running. Returns true if it is running (or now starting). */
+    fun check(context: Context): Boolean {
+        val graph = TrackerMapApp.graph
+        if (!graph.settings.now.vpnWanted) return false
+        if (TrackerVpnService.isRunning()) return true
+        // The VPN permission was taken away: only the app can ask again, when it's opened.
+        if (VpnService.prepare(context) != null) return false
+        val started = try {
+            TrackerVpnService.start(context)
+        } catch (e: Exception) {
+            // Android 12+ refuses to start a foreground service from the background unless the app may run
+            // without battery limits (or Android's own always-on VPN starts it).
+            Log.w("TrackerMap", "watchdog couldn't restart monitoring", e)
+            false
+        }
+        if (!started) {
+            val at = Recovery.lastStop(context)?.let { Recovery.describeTime(it.atMs) }
+            graph.notifier.postStopped(
+                if (at != null) "Monitoring stopped at $at" else "Monitoring stopped",
+                "Android stopped Tracker Map in the background, probably to save battery. Tap to turn it back on. " +
+                    "To stop this happening, let it run without battery limits (Settings in the app).",
+            )
+        }
+        return started
+    }
+}
+
+/** Remembers when monitoring last stopped without the person turning it off, and when it came back. */
+object Recovery {
+    enum class Cause { ANDROID, RESTART }
+
+    data class Stop(val atMs: Long, val backMs: Long?, val cause: Cause)
+
+    private fun prefs(c: Context) = c.getSharedPreferences("vpn_alive", Context.MODE_PRIVATE)
+
+    /** Called when an unexpected stop is found (at start-up, or when the service is destroyed by Android). */
+    fun noteStop(c: Context, atMs: Long) {
+        val bootMs = System.currentTimeMillis() - SystemClock.elapsedRealtime()
+        val cause = if (atMs < bootMs) Cause.RESTART else Cause.ANDROID
+        prefs(c).edit().putLong("stop_at", atMs).remove("back_at").putString("stop_cause", cause.name).apply()
+    }
+
+    /** Called whenever monitoring starts: closes an open stop. */
+    fun noteBack(c: Context, atMs: Long) {
+        val p = prefs(c)
+        if (p.getLong("stop_at", 0L) > 0L && p.getLong("back_at", 0L) == 0L) p.edit().putLong("back_at", atMs).apply()
+    }
+
+    fun lastStop(c: Context): Stop? {
+        val p = prefs(c)
+        val at = p.getLong("stop_at", 0L).takeIf { it > 0 } ?: return null
+        val cause = runCatching { Cause.valueOf(p.getString("stop_cause", null) ?: "") }.getOrDefault(Cause.ANDROID)
+        return Stop(at, p.getLong("back_at", 0L).takeIf { it > 0 }, cause)
+    }
+
+    /** "3:02 AM", or "Dec 14, 3:02 AM" when it wasn't today. */
+    fun describeTime(ms: Long, now: Long = System.currentTimeMillis()): String {
+        val zone = ZoneId.systemDefault()
+        val t = Instant.ofEpochMilli(ms).atZone(zone)
+        val time = t.format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+        return if (t.toLocalDate() == Instant.ofEpochMilli(now).atZone(zone).toLocalDate()) time
+        else t.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())) + ", " + time
+    }
+
+    /** One sentence for Settings, or null if monitoring has never been stopped by Android. */
+    fun summary(c: Context): String? {
+        val s = lastStop(c) ?: return null
+        val who = if (s.cause == Cause.RESTART) "Monitoring paused when the phone restarted" else "Android last stopped monitoring"
+        val back = s.backMs?.let { " It was back on at ${describeTime(it)}." } ?: " It isn't back on yet."
+        return "$who at ${describeTime(s.atMs)}.$back"
+    }
+}

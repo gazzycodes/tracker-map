@@ -93,7 +93,20 @@ class TrackerVpnService : VpnService() {
         }
         // A null intent means Android restarted us after the process died; the always-on VPN
         // setting starts us with the plain VpnService action. Both mean "run".
-        startForegroundCompat(Notifier.statusNotification(this, "Starting…", null))
+        try {
+            startForegroundCompat(Notifier.statusNotification(this, "Starting…", null))
+        } catch (e: Exception) {
+            // Android 12+ can refuse a foreground start from the background (an app under battery limits being
+            // restarted after a kill). Crashing here would only loop; say so and let the person turn it back on.
+            android.util.Log.w("TrackerMap", "foreground start refused", e)
+            graph.notifier.postStopped(
+                "Monitoring stopped",
+                "Android didn't let Tracker Map restart in the background, probably to save battery. Tap to turn it back on. " +
+                    "To stop this happening, let it run without battery limits (Settings in the app).",
+            )
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startRequests++
         if (engine == null && startJob?.isActive != true) {
             startJob = scope.launch {
@@ -207,6 +220,7 @@ class TrackerVpnService : VpnService() {
 
         graph.live.setStatus(VpnStatus.ON)
         graph.notifier.clearStopped()
+        com.ailegr.trackermap.work.WatchdogJob.schedule(this)
         graph.settings.update { it.copy(vpnWanted = true) }
 
         // Recorder flush once a second; analysis every 10 minutes; notification text every 30 s.
@@ -309,10 +323,14 @@ class TrackerVpnService : VpnService() {
             val last = graph.db.lastDeviceEvent()
             val alive = alivePrefs().getLong("alive", 0L)
             if (last != null && last.kind != DeviceEventKind.WATCH_STOP) {
-                graph.db.addDeviceEvent(DeviceEvent(maxOf(last.atMs, alive), DeviceEventKind.WATCH_STOP))
+                val at = maxOf(last.atMs, alive)
+                graph.db.addDeviceEvent(DeviceEvent(at, DeviceEventKind.WATCH_STOP))
+                // Killed without a word (battery saver, low memory, a crash): keep when, for Settings and the alert.
+                com.ailegr.trackermap.work.Recovery.noteStop(this, at)
             }
         }
         event(DeviceEventKind.WATCH_START)
+        com.ailegr.trackermap.work.Recovery.noteBack(this, System.currentTimeMillis())
         event(if (screenOn) DeviceEventKind.SCREEN_ON else DeviceEventKind.SCREEN_OFF)
         watching = true
         jobs += scope.launch(Dispatchers.IO) {
@@ -357,9 +375,39 @@ class TrackerVpnService : VpnService() {
         stopSelf()
     }
 
+    /**
+     * The app was swiped away from recent apps. Monitoring keeps running, but some phones (Motorola, Xiaomi and
+     * others) kill the whole app soon after: ask for a check shortly, which brings it back if it died.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (graph.settings.now.vpnWanted) com.ailegr.trackermap.work.WatchdogJob.runSoon(this, 10_000)
+        super.onTaskRemoved(rootIntent)
+    }
+
+    /** Android ended the service while monitoring was meant to be on: note it and come back soon. */
+    private fun stoppedByAndroid() {
+        com.ailegr.trackermap.work.Recovery.noteStop(this, System.currentTimeMillis())
+        com.ailegr.trackermap.work.WatchdogJob.runSoon(this, 5_000)
+    }
+
+    /** For the end-to-end tests: ends the service the way Android does when it stops it, without the person asking. */
+    internal fun endAsAndroidWould() {
+        startJob?.cancel()
+        scope.launch {
+            val wasRunning = lifecycleLock.withLock { (engine != null).also { shutdown() } }
+            withContext(Dispatchers.Main) {
+                if (wasRunning && graph.settings.now.vpnWanted) stoppedByAndroid()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
     override fun onDestroy() {
         startJob?.cancel()
+        val unexpected = engine != null && graph.settings.now.vpnWanted
         runBlocking { withTimeoutOrNull(3_000) { lifecycleLock.withLock { shutdown() } } }
+        if (unexpected) stoppedByAndroid()
         scope.cancel()
         if (current === this) current = null
         super.onDestroy()
@@ -384,6 +432,19 @@ class TrackerVpnService : VpnService() {
         }
 
         @Volatile private var current: TrackerVpnService? = null
+
+        /** True while monitoring is on or starting in this process. */
+        fun isRunning(): Boolean = current?.let { it.engine != null || it.startJob?.isActive == true } ?: false
+
+        /** Whether Android's own "Always-on VPN" is set for Tracker Map; null when monitoring isn't running. */
+        fun alwaysOn(): Boolean? = current?.let { runCatching { it.isAlwaysOn }.getOrNull() }
+
+        /** For the end-to-end tests. */
+        internal fun endAsAndroidWouldForTests(): Boolean {
+            val s = current ?: return false
+            android.os.Handler(android.os.Looper.getMainLooper()).post { s.endAsAndroidWould() }
+            return true
+        }
 
         /** One line on the relay's insides, for bug reports and the end-to-end tests' failure logs. */
         fun debugState(): String {

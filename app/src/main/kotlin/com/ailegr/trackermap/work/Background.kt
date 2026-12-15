@@ -52,8 +52,9 @@ class AnalyzerJob : JobService() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val graph = TrackerMapApp.graph
-        if (graph.settings.now.vpnWanted) TrackerVpnService.start(context)
+        if (graph.settings.now.vpnWanted) Watchdog.check(context)
         AnalyzerJob.schedule(context)
+        WatchdogJob.schedule(context)
     }
 }
 

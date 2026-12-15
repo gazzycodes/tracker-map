@@ -85,10 +85,13 @@ shareable **daily receipt**.
 
 Tips:
 - **Battery**: Settings in the app shows whether Android may stop Tracker Map to save battery. On Motorola,
-  Xiaomi, Samsung and OnePlus phones also set the app's Battery to **Unrestricted**.
-- **Private DNS** works alongside Tracker Map. Your Private DNS server shows up as "Your Private DNS".
+  Xiaomi, Samsung and OnePlus phones also set the app's Battery to **Unrestricted**. If Android stops monitoring
+  anyway, Tracker Map turns itself back on within about 15 minutes when it's allowed to, or tells you with a
+  notification, and Settings shows when it last happened.
+- **Private DNS** works alongside Tracker Map. Your Private DNS server shows up with its name and "(your Private DNS)".
 - Only one VPN can run at a time on Android. If you turn on another VPN, Tracker Map pauses.
-- **Always-on VPN**: Settings > Network & internet > VPN > Tracker Map > gear icon > Always-on VPN.
+- **Always-on VPN** is the strongest way to keep it running, because Android itself restarts it:
+  Settings > Network & internet > VPN > Tracker Map > gear icon > Always-on VPN. The app's Settings shows whether it's on.
 
 ## Two builds
 

@@ -20,7 +20,10 @@ import com.ailegr.trackermap.e2e.H.traffic
 import com.ailegr.trackermap.e2e.H.waitForFlows
 import com.ailegr.trackermap.e2e.H.waitUntil
 import com.ailegr.trackermap.notify.Notifier
+import com.ailegr.trackermap.vpn.TrackerVpnService
 import com.ailegr.trackermap.vpn.VpnStatus
+import com.ailegr.trackermap.work.Recovery
+import com.ailegr.trackermap.work.WatchdogJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -726,6 +729,57 @@ class E2eTest {
         H.launch(); tab("Apps"); Thread.sleep(1_000)
         H.device.findObjects(By.clickable(true)).getOrNull(6)?.click(); Thread.sleep(2_000)
         H.device.takeScreenshot(File(H.outDir, "review-app-detail.png"))
+    }
+
+    @Test fun t27_comesBackAfterAndroidStopsIt() {
+        H.ensureOn()
+        val js = H.ctx.getSystemService(android.app.job.JobScheduler::class.java)
+        assertTrue("the restart check isn't scheduled", js.getPendingJob(WatchdogJob.PERIODIC_ID) != null)
+        // Android (or a battery saver) ends the service while monitoring is meant to be on.
+        assertTrue("monitoring wasn't running", TrackerVpnService.endAsAndroidWouldForTests())
+        waitUntil("monitoring stopped as Android would stop it", 15_000) { !H.vpnOn }
+        assertTrue("monitoring should still be wanted", graph.settings.now.vpnWanted)
+        // The restart check runs by itself a few seconds later.
+        val byItself = runCatching { waitUntil("back on by itself", 45_000) { H.vpnOn && H.systemVpnUp() } }.isSuccess
+        if (!byItself) {
+            H.log("not back after 45 s; running the restart check by hand, as a busy phone would later")
+            sh("cmd jobscheduler run -f ${H.pkg} ${WatchdogJob.PERIODIC_ID}")
+            waitUntil("back on after the restart check", 30_000) { H.vpnOn && H.systemVpnUp() }
+            throw AssertionError("monitoring only came back when the check was run by hand, not by itself")
+        }
+        val stop = Recovery.lastStop(H.ctx)
+        assertTrue("the stop wasn't recorded: $stop", stop != null && stop.backMs != null && stop.backMs!! >= stop.atMs)
+        expectAllowed("after coming back by itself")
+
+        // Turned off by the person: the restart check must leave it off.
+        TrackerVpnService.stop(H.ctx)
+        waitUntil("off", 15_000) { H.status == VpnStatus.OFF && !H.systemVpnUp() }
+        sh("cmd jobscheduler run -f ${H.pkg} ${WatchdogJob.PERIODIC_ID}")
+        Thread.sleep(8_000)
+        assertTrue("the restart check turned monitoring on after the person turned it off", !H.vpnOn && !graph.settings.now.vpnWanted)
+        H.ensureOn()
+    }
+
+    @Test fun t28_swipedAwayNotificationComesBack() {
+        assumeTrue("only Android 14 and newer let people swipe this notification away", H.sdk >= 34)
+        H.ensureOn()
+        val nm = H.ctx.getSystemService(NotificationManager::class.java)
+        waitUntil("status notification shown", 40_000) { nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        nm.activeNotifications.filter { it.id != Notifier.STATUS_ID }.forEach { nm.cancel(it.tag, it.id) }
+        val before = Notifier.repostedAfterSwipe
+        H.device.openNotification()
+        var swiped = false
+        for (attempt in 1..3) {
+            val title = H.device.wait(Until.findObject(By.textContains("Tracker Map is watching")), 6_000)
+            if (title == null) { H.dump("notification-shade-swipe"); throw AssertionError("status notification not in the shade") }
+            val y = title.visibleBounds.centerY()
+            H.device.swipe(H.device.displayWidth / 10, y, H.device.displayWidth * 9 / 10, y, 15)
+            swiped = runCatching { waitUntil("swipe seen", 4_000) { Notifier.repostedAfterSwipe > before } }.isSuccess
+            if (swiped) break
+        }
+        if (!swiped) { H.dump("notification-shade-swipe"); throw AssertionError("swiping the notification away didn't reach the app") }
+        waitUntil("status notification back right after the swipe", 3_000) { nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        sh("cmd statusbar collapse")
     }
 
     @Test fun t99_leaveMonitoringOn() {

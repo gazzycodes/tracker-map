@@ -435,6 +435,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             dataNotice = "Tracker data: AdGuard companies database, based on WhoTracks.Me (CC BY-SA 4.0). Spyware list: Echap stalkerware-indicators (CC BY 4.0). " +
                 "Countries and networks: ip-location-db (public domain). Map: Natural Earth.",
             batteryExempt = power?.isIgnoringBatteryOptimizations(app.packageName) ?: true,
+            alwaysOn = com.ailegr.trackermap.vpn.TrackerVpnService.alwaysOn(),
+            lastStop = com.ailegr.trackermap.work.Recovery.summary(app),
             notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled(),
             simCountry = runCatching { tm?.simCountryIso?.uppercase(Locale.ROOT) }.getOrNull().orEmpty(),
             carrier = runCatching { tm?.simOperatorName }.getOrNull().orEmpty(),

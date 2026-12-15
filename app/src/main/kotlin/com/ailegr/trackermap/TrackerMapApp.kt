@@ -13,6 +13,7 @@ class TrackerMapApp : Application() {
         instance = this
         graph.notifier.createChannels()
         AnalyzerJob.schedule(this)
+        com.ailegr.trackermap.work.WatchdogJob.schedule(this)
     }
 
     companion object {
