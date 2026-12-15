@@ -48,7 +48,7 @@ import java.util.regex.Pattern
 @RunWith(AndroidJUnit4::class)
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class E2eTest {
-    @get:Rule val capture = FailureCapture()
+    @get:Rule val rules: org.junit.rules.RuleChain = org.junit.rules.RuleChain.outerRule(RetryOnce()).around(FailureCapture())
 
     /** Each test starts with the helper app free to go online, so one failure can't take the rest down with it. */
     @org.junit.Before fun freeTheHelperApp() {

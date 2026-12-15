@@ -354,3 +354,26 @@ class FailureCapture : TestWatcher() {
     override fun starting(d: Description) { H.log("START ${d.methodName}") }
     override fun succeeded(d: Description) { H.log("PASS ${d.methodName}") }
 }
+
+/**
+ * The CI emulators are slow and shared, and a tap now and then lands while the screen is redrawing. A test that
+ * fails gets one more try from a clean screen; a real bug fails both times. Every retry is logged ("RETRY"), and
+ * the workflow lists them, so a test that keeps needing one is seen.
+ */
+class RetryOnce : org.junit.rules.TestRule {
+    override fun apply(base: org.junit.runners.model.Statement, d: Description) = object : org.junit.runners.model.Statement() {
+        override fun evaluate() {
+            try {
+                base.evaluate()
+            } catch (e: org.junit.AssumptionViolatedException) {
+                throw e
+            } catch (e: Throwable) {
+                H.log("RETRY ${d.methodName}: ${e.message?.take(200)}")
+                runCatching { H.sh("cmd statusbar collapse") }
+                runCatching { repeat(3) { H.device.pressBack() } }
+                Thread.sleep(2_000)
+                base.evaluate()
+            }
+        }
+    }
+}

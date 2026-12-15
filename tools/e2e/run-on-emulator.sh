@@ -60,6 +60,8 @@ note "app memory limit: $(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d "\
 
 # 1. A person using every feature.
 instrument com.ailegr.trackermap.e2e.E2eTest e2e
+RETRIED=$(grep -o "TrackerMapE2E: RETRY [A-Za-z0-9_]*" "$OUT/logcat.txt" | sed 's/.*RETRY //' | sort -u | tr '\n' ' ')
+if [ -n "$RETRIED" ]; then note "needed a second try: $RETRIED"; else note "no test needed a second try"; fi
 
 # 2. When the test run ends Android force-stops the app (the same as Settings > Force stop), which also ends its VPN.
 #    Nothing may restart a force-stopped app, so the check is what a person does: open the app, and monitoring
