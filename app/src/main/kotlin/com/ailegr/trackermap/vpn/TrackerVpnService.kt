@@ -221,6 +221,7 @@ class TrackerVpnService : VpnService() {
         graph.live.setStatus(VpnStatus.ON)
         graph.notifier.clearStopped()
         com.ailegr.trackermap.work.WatchdogJob.schedule(this)
+        com.ailegr.trackermap.work.WatchdogAlarm.schedule(this)
         graph.settings.update { it.copy(vpnWanted = true) }
 
         // Recorder flush once a second; analysis every 10 minutes; notification text every 30 s.
@@ -334,7 +335,11 @@ class TrackerVpnService : VpnService() {
         event(if (screenOn) DeviceEventKind.SCREEN_ON else DeviceEventKind.SCREEN_OFF)
         watching = true
         jobs += scope.launch(Dispatchers.IO) {
-            while (isActive) { alivePrefs().edit().putLong("alive", System.currentTimeMillis()).apply(); delay(60_000) }
+            while (isActive) {
+                alivePrefs().edit().putLong("alive", System.currentTimeMillis()).apply()
+                runCatching { com.ailegr.trackermap.work.Recovery.noteAlwaysOn(this@TrackerVpnService, isAlwaysOn) }
+                delay(60_000)
+            }
         }
     }
 
@@ -438,6 +443,7 @@ class TrackerVpnService : VpnService() {
 
         /** Whether Android's own "Always-on VPN" is set for Tracker Map; null when monitoring isn't running. */
         fun alwaysOn(): Boolean? = current?.let { runCatching { it.isAlwaysOn }.getOrNull() }
+            ?: com.ailegr.trackermap.work.Recovery.lastAlwaysOn(TrackerMapApp.instance)
 
         /** For the end-to-end tests. */
         internal fun endAsAndroidWouldForTests(): Boolean {

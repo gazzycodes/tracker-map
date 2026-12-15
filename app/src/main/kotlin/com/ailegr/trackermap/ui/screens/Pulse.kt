@@ -82,7 +82,7 @@ fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, con
         }
         item { SectionLabel(if (s.feed.isEmpty()) "Live" else "Live · ${Format.plural(s.apps, "app")} online today") }
         if (s.feed.isEmpty()) {
-            item { Text(if (s.vpnOn) "Waiting for the first connection…" else "Turn on monitoring to see connections as they happen.", color = Palette.Muted, fontSize = 14.sp) }
+            item { Text(if (s.vpnOn) "Monitoring is on. Connections show here as your apps use the internet." else "Turn on monitoring to see connections as they happen.", color = Palette.Muted, fontSize = 14.sp) }
         }
         items(s.feed, key = { "e" + it.id }) { e -> FeedRow(e, s.use24h, actions) }
     }

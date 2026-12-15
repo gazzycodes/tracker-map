@@ -23,7 +23,7 @@ import java.util.Locale
  */
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        Watchdog.check(this)
+        Watchdog.check(this, "job")
         return false
     }
 
@@ -63,12 +63,12 @@ class WatchdogJob : JobService() {
 
 object Watchdog {
     /** Restarts monitoring if it is wanted and not running. Returns true if it is running (or now starting). */
-    fun check(context: Context): Boolean {
+    fun check(context: Context, from: String = "check"): Boolean {
         val graph = TrackerMapApp.graph
-        if (!graph.settings.now.vpnWanted) return false
-        if (TrackerVpnService.isRunning()) return true
+        if (!graph.settings.now.vpnWanted) { Recovery.noteCheck(context, from, "off by choice"); return false }
+        if (TrackerVpnService.isRunning()) { Recovery.noteCheck(context, from, "on"); return true }
         // The VPN permission was taken away: only the app can ask again, when it's opened.
-        if (VpnService.prepare(context) != null) return false
+        if (VpnService.prepare(context) != null) { Recovery.noteCheck(context, from, "no VPN permission"); return false }
         val started = try {
             TrackerVpnService.start(context)
         } catch (e: Exception) {
@@ -77,6 +77,7 @@ object Watchdog {
             Log.w("TrackerMap", "watchdog couldn't restart monitoring", e)
             false
         }
+        Recovery.noteCheck(context, from, if (started) "restarted" else "restart refused")
         if (!started) {
             val at = Recovery.lastStop(context)?.let { Recovery.describeTime(it.atMs) }
             graph.notifier.postStopped(
@@ -117,6 +118,27 @@ object Recovery {
         return Stop(at, p.getLong("back_at", 0L).takeIf { it > 0 }, cause)
     }
 
+    /** Keeps the last few restart checks, so Settings can say whether any ran while monitoring was off. */
+    fun noteCheck(c: Context, from: String, result: String) {
+        val now = System.currentTimeMillis()
+        val p = prefs(c)
+        val times = (p.getString("checks", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.takeLast(47) + now
+        p.edit().putString("checks", times.joinToString(",")).putLong("check_at", now)
+            .putString("check_result", "$from: $result").apply()
+        android.util.Log.i("TrackerMap", "restart check from $from: $result")
+    }
+
+    fun checksBetween(c: Context, fromMs: Long, toMs: Long): Int =
+        (prefs(c).getString("checks", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.count { it in fromMs..toMs }
+
+    /** Android's own always-on VPN setting, as last seen while monitoring was running. */
+    fun noteAlwaysOn(c: Context, on: Boolean) {
+        val p = prefs(c)
+        if (!p.contains("always_on") || p.getBoolean("always_on", false) != on) p.edit().putBoolean("always_on", on).apply()
+    }
+
+    fun lastAlwaysOn(c: Context): Boolean? = prefs(c).takeIf { it.contains("always_on") }?.getBoolean("always_on", false)
+
     /** "3:02 AM", or "Dec 14, 3:02 AM" when it wasn't today. */
     fun describeTime(ms: Long, now: Long = System.currentTimeMillis()): String {
         val zone = ZoneId.systemDefault()
@@ -131,6 +153,17 @@ object Recovery {
         val s = lastStop(c) ?: return null
         val who = if (s.cause == Cause.RESTART) "Monitoring paused when the phone restarted" else "Android last stopped monitoring"
         val back = s.backMs?.let { " It was back on at ${describeTime(it)}." } ?: " It isn't back on yet."
-        return "$who at ${describeTime(s.atMs)}.$back"
+        val sb = StringBuilder("$who at ${describeTime(s.atMs)}.$back")
+        if (s.cause == Cause.ANDROID) {
+            // Android's own reason, if it ended the app around then.
+            val end = s.backMs ?: System.currentTimeMillis()
+            ExitReasons.last(c)?.takeIf { it.atMs in (s.atMs - 3 * 60_000)..end }?.let { e ->
+                sb.append(" Why: ").append(ExitReasons.plain(e)).append('.')
+                if (e.detail.isNotBlank()) sb.append(" (Android: ").append(e.detail.take(60)).append(')')
+            }
+            val checks = checksBetween(c, s.atMs + 60_000, end - 1)
+            sb.append(if (checks == 0) " No restart check ran while it was off." else " Restart checks while it was off: $checks.")
+        }
+        return sb.toString()
     }
 }

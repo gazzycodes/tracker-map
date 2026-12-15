@@ -120,6 +120,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     init {
         viewModelScope.launch { graph.live.snapshot.collect { updatePulse() } }
+        // Settings shows Always-on VPN and the last stop, which change when monitoring starts or stops.
+        viewModelScope.launch {
+            var lastStatus: VpnStatus? = null
+            graph.live.snapshot.collect { if (it.status != lastStatus) { lastStatus = it.status; refreshSettings() } }
+        }
         // The world map comes from the offline data, which loads in the background: redraw once
         // it is ready, so the first screen's globe has land on it even before the VPN starts.
         viewModelScope.launch { graph.intel(); updatePulse() }
