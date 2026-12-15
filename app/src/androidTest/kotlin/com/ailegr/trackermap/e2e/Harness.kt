@@ -121,7 +121,15 @@ object H {
                 val b = find(text, timeoutMs).visibleBounds
                 device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
             }
-            catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5)) }
+            catch (e: androidx.test.uiautomator.StaleObjectException) {
+                // A screen that keeps redrawing (a list settling on a slow phone) can outrun every find.
+                // Then look the text up and press it in one step, the way the older test API does.
+                if (attempt >= 3) {
+                    val o = device.findObject(androidx.test.uiautomator.UiSelector().textMatches("(?is).*" + Pattern.quote(text) + ".*"))
+                    if (runCatching { o.exists() && o.click() }.getOrDefault(false)) { device.waitForIdle(2_000); return }
+                }
+                if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5))
+            }
         }
     }
 
