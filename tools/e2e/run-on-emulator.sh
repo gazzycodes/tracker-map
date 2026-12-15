@@ -56,6 +56,7 @@ adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-an
 adb push testtraffic/build/outputs/apk/debug/testtraffic-debug.apk /data/local/tmp/tt.apk
 adb shell pm clear "$APP"
 note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $API)"
+note "app memory limit: $(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d "\r")"
 
 # 1. A person using every feature.
 instrument com.ailegr.trackermap.e2e.E2eTest e2e
