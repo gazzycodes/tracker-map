@@ -124,7 +124,14 @@ class E2eTest {
             graph.settings.update { it.copy(planKind = before.planKind) }
         }
         find("Tracker Map", scroll = false)
-        assertTrue("power button should say monitoring is on", H.device.wait(Until.hasObject(By.desc("Monitoring on")), 10_000))
+        // On a slow phone the notification question can appear a few seconds after setup ends; answer it whenever it shows.
+        var shown = false
+        val end = System.currentTimeMillis() + 20_000
+        while (!shown && System.currentTimeMillis() < end) {
+            if (H.device.hasObject(By.pkg(Pattern.compile(".*permissioncontroller.*")))) H.answerSystemDialogs(2_000)
+            shown = H.device.wait(Until.hasObject(By.desc("Monitoring on")), 1_000)
+        }
+        assertTrue("power button should say monitoring is on", shown)
         val nm = H.ctx.getSystemService(NotificationManager::class.java)
         // Notifications were only just allowed at the end of setup: the status one follows within its 30-second update.
         waitUntil("status notification shown", 40_000) { nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
