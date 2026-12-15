@@ -134,7 +134,16 @@ class E2eTest {
         assertTrue("power button should say monitoring is on", shown)
         val nm = H.ctx.getSystemService(NotificationManager::class.java)
         // Notifications were only just allowed at the end of setup (the question can come late on a slow phone).
-        waitUntil("status notification shown", 40_000) { H.clearPermissionQuestion(); nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        val shownSoon = runCatching {
+            waitUntil("status notification shown", 40_000) { H.clearPermissionQuestion(); nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        }.isSuccess
+        if (!shownSoon) {
+            // The question never came up this time (seen once on a slow Android 13 emulator); the app asks again on its next
+            // opening, so do what a person would: open it again and answer.
+            H.log("no notification question after setup; reopening the app")
+            H.launch()
+            waitUntil("status notification shown after reopening", 40_000) { H.clearPermissionQuestion(); nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        }
         assertTrue("land should be drawn on the globe", graph.intelOrEmpty.land.size > 1000)
     }
 
