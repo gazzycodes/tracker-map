@@ -661,6 +661,8 @@ class E2eTest {
         waitUntil("alert ignored again", 5_000) { alertDismissed(key) }
         Thread.sleep(6_500) // let the Undo line go, so the title shows only on its row in the list
         tap("Ignored (")
+        // On a small screen the list ends under the tab bar: bring the Restore button clear of it first.
+        find("Restore", 10_000, scroll = true)
         tapOnRow(title, "Restore")
         waitUntil("alert restored from the Ignored list", 5_000) { !alertDismissed(key) }
         graph.db.dismissAlert(key)
