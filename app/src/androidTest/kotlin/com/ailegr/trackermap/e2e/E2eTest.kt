@@ -594,9 +594,14 @@ class E2eTest {
             try {
                 val y = find(text, 10_000, scroll = true).visibleBounds.centerY()
                 val btn = H.device.findObjects(By.text(label)).minByOrNull { Math.abs(it.visibleBounds.centerY() - y) }
-                    ?: throw AssertionError("no $label next to $text")
-                val b = btn.visibleBounds
-                assertTrue("the nearest $label is not on the row of $text", Math.abs(b.centerY() - y) < 160)
+                val b = btn?.visibleBounds
+                if (b == null || Math.abs(b.centerY() - y) >= 160) {
+                    // The row's text is on screen but its button is still below the fold: scroll a little, as a person would.
+                    if (attempt == 10) throw AssertionError(if (b == null) "no $label next to $text" else "the nearest $label is not on the row of $text")
+                    val w = H.device.displayWidth / 2; val h = H.device.displayHeight
+                    H.device.swipe(w, h * 3 / 5, w, h * 2 / 5, 20); Thread.sleep(500)
+                    continue
+                }
                 H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return
             } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
         }
