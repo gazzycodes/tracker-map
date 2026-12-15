@@ -73,7 +73,9 @@ object H {
     fun find(text: String, timeoutMs: Long = 8_000, scroll: Boolean = true): UiObject2 {
         // Section labels are drawn in capitals, so match the words whatever their case.
         val sel = By.text(Pattern.compile("(?is).*" + Pattern.quote(text) + ".*"))
+        clearPermissionQuestion()
         device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
+        if (clearPermissionQuestion()) device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
         if (dismissSystemAnr()) device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
         if (scroll) repeat(12) {
             swipeUp()
@@ -180,6 +182,7 @@ object H {
 
     /** Bottom-bar tab: the lowest element on screen that carries the label. */
     fun tab(label: String) {
+        clearPermissionQuestion()
         if (!device.wait(Until.hasObject(By.textContains(label)), 5_000) && dismissSystemAnr()) device.wait(Until.hasObject(By.textContains(label)), 5_000)
         for (attempt in 1..8) {
             val b = device.findObjects(By.textContains(label))
@@ -210,6 +213,13 @@ object H {
     }
 
     /** Answers the system dialogs a person sees on first run: notifications permission and VPN consent. */
+    /**
+     * On a slow phone the app's notification question can appear seconds after the step that asked it, over
+     * whatever the next step looks for. A person answers it when they see it; so do we.
+     */
+    fun clearPermissionQuestion(): Boolean =
+        if (device.hasObject(By.pkg(Pattern.compile(".*permissioncontroller.*")))) answerSystemDialogs(2_000) else false
+
     fun answerSystemDialogs(timeoutMs: Long = 6_000): Boolean {
         var any = false
         val end = System.currentTimeMillis() + timeoutMs
@@ -370,6 +380,7 @@ class RetryOnce : org.junit.rules.TestRule {
             } catch (e: Throwable) {
                 H.log("RETRY ${d.methodName}: ${e.message?.take(200)}")
                 runCatching { H.sh("cmd statusbar collapse") }
+                runCatching { H.answerSystemDialogs(3_000) }
                 runCatching { repeat(3) { H.device.pressBack() } }
                 Thread.sleep(2_000)
                 base.evaluate()

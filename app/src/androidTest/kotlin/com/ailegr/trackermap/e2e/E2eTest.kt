@@ -133,8 +133,8 @@ class E2eTest {
         }
         assertTrue("power button should say monitoring is on", shown)
         val nm = H.ctx.getSystemService(NotificationManager::class.java)
-        // Notifications were only just allowed at the end of setup: the status one follows within its 30-second update.
-        waitUntil("status notification shown", 40_000) { nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
+        // Notifications were only just allowed at the end of setup (the question can come late on a slow phone).
+        waitUntil("status notification shown", 40_000) { H.clearPermissionQuestion(); nm.activeNotifications.any { it.id == Notifier.STATUS_ID } }
         assertTrue("land should be drawn on the globe", graph.intelOrEmpty.land.size > 1000)
     }
 
