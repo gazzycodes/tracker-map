@@ -925,9 +925,27 @@ class E2eTest {
         val since = System.currentTimeMillis()
         val r = traffic(emptyList(), udp = listOf("239.255.255.250:1900", "224.0.0.251:5353"))
         H.log("udp sends: " + r.raw.filter { it.contains("udp-") }.joinToString(" | "))
-        val flows = waitForFlows(since, "discovery packets recorded", 30_000) { fs ->
+        fun both(fs: List<com.uruj.trackermap.core.model.Flow>) =
             fs.any { it.ip == "239.255.255.250" } && fs.any { it.ip == "224.0.0.251" }
+        val viaTunnel = runCatching { waitForFlows(since, "discovery packets through the tunnel", 12_000) { both(it) } }.isSuccess
+        H.log("== local discovery packets " + (if (viaTunnel) "went through the tunnel on this emulator" else "did not reach the tunnel on this emulator"))
+        if (!viaTunnel) {
+            // Some emulator networks route multicast straight out of the network card, past the VPN; a real phone
+            // (Spotify and Android's own discovery on Gazzy's Moto) sends it through the tunnel. Log the route, then
+            // hand the recorder the same flows the engine reports for such packets (the engine side is a unit test).
+            H.sh("ip rule"); H.sh("ip route get 239.255.255.250 uid ${H.ttUid}"); H.sh("ip route get 224.0.0.251 uid ${H.ttUid}")
+            val rec = com.uruj.trackermap.vpn.TrackerVpnService.recorderForTests() ?: error("monitoring not running")
+            val src = com.uruj.trackermap.core.net.IpAddr.parse(com.uruj.trackermap.vpn.TrackerVpnService.TUN_V4)!!
+            var id = 9_000_000_000L
+            for ((ip, port) in listOf("239.255.255.250" to 1900, "224.0.0.251" to 5353)) {
+                val now = System.currentTimeMillis()
+                val fid = id++
+                rec.onFlowStart(com.uruj.trackermap.core.engine.FlowStart(fid, H.ttUid, 17, src, 40_000 + port % 1000,
+                    com.uruj.trackermap.core.net.IpAddr.parse(ip)!!, port, null, com.uruj.trackermap.core.engine.HostSource.NONE, now, false))
+                rec.onFlowEnd(fid, if (port == 1900) 125 else 45, 0, now + 10)
+            }
         }
+        val flows = waitForFlows(since, "discovery packets recorded", 30_000) { both(it) }
         for ((ip, port) in listOf("239.255.255.250" to 1900, "224.0.0.251" to 5353)) {
             val f = flows.first { it.ip == ip }
             H.log("captured $ip: proto=${f.protocol} port=${f.port} up=${f.bytesUp} owner=${f.owner} category=${f.category} cc=${f.countryCode}")

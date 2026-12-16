@@ -44,13 +44,14 @@ class EngineTest {
     private val virtualDns = IpAddr.parse("10.215.173.2")!!
     private val fromEngine = LinkedBlockingQueue<IpPacket>()
     private val events = CopyOnWriteArrayList<String>()
+    private val starts = CopyOnWriteArrayList<FlowStart>()
     private val ended = CountDownLatch(1)
     private var totals = LongArray(2)
     private val closeables = mutableListOf<AutoCloseable>()
     private lateinit var engine: Engine
 
     private val observer = object : FlowObserver {
-        override fun onFlowStart(flow: FlowStart) { events += "start uid=${flow.uid} port=${flow.dstPort} blocked=${flow.blocked}" }
+        override fun onFlowStart(flow: FlowStart) { starts += flow; events += "start uid=${flow.uid} port=${flow.dstPort} blocked=${flow.blocked}" }
         override fun onFlowHost(flowId: Long, host: String, source: HostSource, protocolLabel: String, blocked: Boolean) {
             events += "host $host $source blocked=$blocked"
         }
@@ -251,6 +252,17 @@ class EngineTest {
         assertEquals(loopback, p.src); assertEquals(app, p.dst)
         assertEquals(sock.localPort, p.srcPort); assertEquals(50_000, p.dstPort)
         assertEquals("ping", String(p.buf, p.payloadOffset, p.payloadLength))
+    }
+
+    @Test fun multicastDiscoveryIsRecordedAsUdpWithItsPort() {
+        // What Spotify (SSDP) and Android (mDNS) send: the engine must record them as UDP to that address and port.
+        startEngine()
+        send(PacketBuilder.udp(app, IpAddr.parse("239.255.255.250")!!, 50_010, 1900, "M-SEARCH * HTTP/1.1\r\n\r\n".toByteArray()))
+        send(PacketBuilder.udp(app, IpAddr.parse("224.0.0.251")!!, 50_011, 5353, ByteArray(30)))
+        val end = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < end && starts.size < 2) Thread.sleep(20)
+        val got = starts.map { "${it.protocol} ${it.dst} ${it.dstPort}" }.toSet()
+        assertEquals(setOf("17 239.255.255.250 1900", "17 224.0.0.251 5353"), got)
     }
 
     @Test fun dnsToVirtualServerIsForwardedParsedAndCached() {

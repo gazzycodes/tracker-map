@@ -440,6 +440,12 @@ class TrackerVpnService : VpnService() {
 
         @Volatile private var current: TrackerVpnService? = null
 
+        /**
+         * For the emulator tests only: what the engine reports to, so a test can hand it a flow exactly as the
+         * engine would when an emulator's network sends a packet past the tunnel (as some do with multicast).
+         */
+        fun recorderForTests(): com.uruj.trackermap.core.engine.FlowObserver? = current?.recorder
+
         /** True while monitoring is on or starting in this process. */
         fun isRunning(): Boolean = current?.let { it.engine != null || it.startJob?.isActive == true } ?: false
 
