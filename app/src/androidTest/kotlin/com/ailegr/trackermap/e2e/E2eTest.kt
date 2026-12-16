@@ -805,6 +805,60 @@ class E2eTest {
         sh("cmd statusbar collapse")
     }
 
+    @Test fun t29_settingsShowAlwaysOnAndThisPhonesSteps() {
+        H.ensureOn()
+        H.launch(); tab("More"); tab("More"); tap("Settings")
+        find("Always-on VPN", 10_000, scroll = true)
+        // While monitoring runs, Android says whether always-on is set: the row must say On or Off, never Unknown.
+        waitUntil("Always-on VPN shown as On or Off", 10_000) {
+            H.device.hasObject(By.text(Pattern.compile("On|Off"))) && !H.device.hasObject(By.text("Unknown"))
+        }
+        val maker = com.ailegr.trackermap.core.insight.PhoneMakers.detect(android.os.Build.MANUFACTURER, android.os.Build.BRAND)
+        val steps = com.ailegr.trackermap.core.insight.PhoneMakers.steps(maker)
+        H.log("phone maker ${android.os.Build.MANUFACTURER}/${android.os.Build.BRAND} -> $maker, ${steps.size} extra steps")
+        if (steps.isNotEmpty()) {
+            find("On your ${maker.label} phone", 10_000, scroll = true)
+            find(steps.first().title, 10_000, scroll = true)
+        } else {
+            assertTrue("a phone with no maker limits shouldn't list maker steps", !H.device.hasObject(By.textStartsWith("On your ")))
+        }
+        H.device.pressBack()
+    }
+
+    @Test fun t30_restartAlarmBringsItBack() {
+        H.ensureOn()
+        assertTrue("the restart alarm isn't set", com.ailegr.trackermap.work.WatchdogAlarm.isScheduled(H.ctx))
+        assertTrue("monitoring wasn't running", TrackerVpnService.endAsAndroidWouldForTests())
+        waitUntil("monitoring stopped as Android would stop it", 15_000) { !H.vpnOn }
+        // Leave only the alarm: take away the quick job check, as a phone that holds back jobs would.
+        val js = H.ctx.getSystemService(android.app.job.JobScheduler::class.java)
+        js.cancel(WatchdogJob.SOON_ID)
+        H.ctx.sendBroadcast(android.content.Intent(H.ctx, com.ailegr.trackermap.work.WatchdogAlarm::class.java))
+        waitUntil("back on after the restart alarm", 30_000) { H.vpnOn && H.systemVpnUp() }
+        assertTrue("the alarm should set itself again", com.ailegr.trackermap.work.WatchdogAlarm.isScheduled(H.ctx))
+        assertEquals("the alarm's check should be the one that restarted it", "alarm: restarted", Recovery.lastCheck(H.ctx))
+        val summary = Recovery.summary(H.ctx).orEmpty()
+        assertTrue("Settings should say it came back: $summary", "back on" in summary)
+    }
+
+    @Test fun t31_largeTextStillFits() {
+        // People who set big text in Android settings: every tab still opens and shows its main words.
+        val before = sh("settings get system font_scale").trim()
+        try {
+            sh("settings put system font_scale 1.3")
+            H.ensureOn()
+            H.launch()
+            tab("Pulse"); find("Pulse", 10_000)
+            tab("Apps"); find("Apps", 10_000)
+            tab("Night"); find("Night", 10_000)
+            tab("Alerts"); find("Alerts", 10_000)
+            tab("More"); tab("More"); tap("Settings"); find("Runs without battery limits", 10_000, scroll = true)
+            H.device.pressBack()
+        } finally {
+            sh("settings put system font_scale ${if (before.isEmpty() || before == "null") "1.0" else before}")
+        }
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()

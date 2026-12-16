@@ -101,7 +101,9 @@ private fun PulseHeader(s: PulseState, actions: UiActions) {
 }
 
 @Composable
-private fun PowerSwitch(on: Boolean, starting: Boolean, onClick: () -> Unit) {
+private fun PowerSwitch(on: Boolean, starting: Boolean, onToggle: () -> Unit) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onToggle() }
     val glow = rememberInfiniteTransition(label = "pw").animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "g")
     val color by animateColorAsState(if (on) Palette.Cyan else if (starting) Palette.Amber else Palette.Grey, label = "c")
     Box(

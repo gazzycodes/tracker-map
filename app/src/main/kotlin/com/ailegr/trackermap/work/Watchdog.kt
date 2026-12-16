@@ -128,6 +128,9 @@ object Recovery {
         android.util.Log.i("TrackerMap", "restart check from $from: $result")
     }
 
+    /** The last restart check: where it came from and what it found. */
+    fun lastCheck(c: Context): String? = prefs(c).getString("check_result", null)
+
     fun checksBetween(c: Context, fromMs: Long, toMs: Long): Int =
         (prefs(c).getString("checks", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.count { it in fromMs..toMs }
 
@@ -161,8 +164,11 @@ object Recovery {
                 sb.append(" Why: ").append(ExitReasons.plain(e)).append('.')
                 if (e.detail.isNotBlank()) sb.append(" (Android: ").append(e.detail.take(60)).append(')')
             }
-            val checks = checksBetween(c, s.atMs + 60_000, end - 1)
-            sb.append(if (checks == 0) " No restart check ran while it was off." else " Restart checks while it was off: $checks.")
+            // Only worth saying for a long gap: checks run every 15 minutes, so none in a long gap means the phone held them back.
+            if (end - s.atMs > 20 * 60_000) {
+                val checks = checksBetween(c, s.atMs + 60_000, end - 1)
+                sb.append(if (checks == 0) " No restart check could run while it was off, so the phone held the app back." else " Restart checks while it was off: $checks.")
+            }
         }
         return sb.toString()
     }

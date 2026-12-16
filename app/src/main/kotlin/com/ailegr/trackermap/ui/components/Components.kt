@@ -1,5 +1,7 @@
 package com.ailegr.trackermap.ui.components
 
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -26,6 +28,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -169,11 +172,21 @@ fun Pill(text: String, selected: Boolean, color: Color = Palette.Cyan, onClick: 
 /** A flat action button with a coloured outline. */
 @Composable
 fun ActionButton(text: String, color: Color = Palette.Cyan, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // A light tick under the finger and a small press-in, so every button answers the touch.
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
     Box(
-        modifier.clip(RoundedCornerShape(14.dp))
-            .background(if (filled) color else color.copy(alpha = 0.10f))
+        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
+            .defaultMinSize(minHeight = 44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (filled) color else color.copy(alpha = if (pressed) 0.22f else 0.10f))
             .border(1.dp, color.copy(alpha = if (filled) 1f else 0.5f), RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button) {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {

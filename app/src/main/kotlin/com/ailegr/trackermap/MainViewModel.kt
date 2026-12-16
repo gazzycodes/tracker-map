@@ -43,6 +43,7 @@ import com.ailegr.trackermap.ui.model.UiActions
 import com.ailegr.trackermap.ui.model.VersionUi
 import com.ailegr.trackermap.vpn.TrackerVpnService
 import com.ailegr.trackermap.vpn.VpnStatus
+import com.ailegr.trackermap.core.insight.PhoneMakers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -75,6 +76,10 @@ sealed class UiEvent {
  * so there's no injection framework to learn.
  */
 class MainViewModel(private val app: Application) : ViewModel(), UiActions {
+    // First, so that the start-up code below can use them.
+    private val maker = PhoneMakers.detect(android.os.Build.MANUFACTURER, android.os.Build.BRAND)
+    private val makerSteps = PhoneMakers.steps(maker)
+
     private val graph = TrackerMapApp.graph
     private val db = graph.db
     private val zone = ZoneId.systemDefault()
@@ -442,6 +447,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             batteryExempt = power?.isIgnoringBatteryOptimizations(app.packageName) ?: true,
             alwaysOn = com.ailegr.trackermap.vpn.TrackerVpnService.alwaysOn(),
             lastStop = com.ailegr.trackermap.work.Recovery.summary(app),
+            makerName = if (makerSteps.isEmpty()) "" else maker.label,
+            makerSteps = makerSteps.map { st ->
+                com.ailegr.trackermap.ui.model.MakerStepUi(st.title, st.how, st.openers.isNotEmpty() || st.fallback != PhoneMakers.Fallback.NONE)
+            },
+            makerHelpUrl = maker.helpSlug?.let { PhoneMakers.helpUrl(maker) },
             notificationsAllowed = androidx.core.app.NotificationManagerCompat.from(app).areNotificationsEnabled(),
             simCountry = runCatching { tm?.simCountryIso?.uppercase(Locale.ROOT) }.getOrNull().orEmpty(),
             carrier = runCatching { tm?.simOperatorName }.getOrNull().orEmpty(),
@@ -531,6 +541,29 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     override fun restartSetup() = graph.settings.update { it.copy(setupDone = false) }
 
     @android.annotation.SuppressLint("BatteryLife")
+    override fun openMakerStep(index: Int) {
+        val step = makerSteps.getOrNull(index) ?: return
+        val pm = app.packageManager
+        // The maker's own screens move between versions and some aren't open to other apps: use the first that is.
+        val found = step.openers.asSequence().map { o ->
+            val i = if (o.action != null) Intent(o.action) else Intent().setClassName(o.pkg!!, o.cls!!)
+            if (o.passPackage) i.putExtra("package_name", app.packageName).putExtra("package_label", "Tracker Map")
+                .putExtra("extra_pkgname", app.packageName).putExtra("packageName", app.packageName)
+            i
+        }.firstOrNull { i -> runCatching { pm.resolveActivity(i, 0)?.activityInfo?.exported == true }.getOrDefault(false) }
+        val i = found ?: when (step.fallback) {
+            PhoneMakers.Fallback.APP_DETAILS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+            PhoneMakers.Fallback.SETTINGS -> Intent(Settings.ACTION_SETTINGS)
+            PhoneMakers.Fallback.NONE -> return
+        }
+        _events.tryEmit(UiEvent.Launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+    }
+
+    override fun openWeb(url: String) {
+        if (!url.startsWith("https://")) return
+        _events.tryEmit(UiEvent.Launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+    }
+
     override fun requestBatteryExemption() {
         val power = app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager?
         if (power?.isIgnoringBatteryOptimizations(app.packageName) == true) { openSystemSettings(SystemScreen.APP_DETAILS); return }

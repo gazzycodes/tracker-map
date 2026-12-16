@@ -94,6 +94,10 @@
             android:exported="false" />
 
         <receiver
+            android:name=".work.WatchdogAlarm"
+            android:exported="false" />
+
+        <receiver
             android:name=".work.BootReceiver"
             android:exported="false">
             <intent-filter>

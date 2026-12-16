@@ -75,6 +75,18 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.L
 if wait_app_and_vpn 60; then note "opening the app after a force stop turned monitoring back on"
 else fail "opening the app after a force stop did not turn monitoring back on (process running: $(app_running && echo yes || echo no), tunnel: $(vpn_up && echo up || echo down))"; fi
 adb shell input keyevent KEYCODE_HOME
+# Android 11+ tells the app why its last process ended; the app keeps it for Settings.
+exit_reason() { adb shell run-as "$APP" cat shared_prefs/vpn_alive.xml 2>/dev/null | tr -d '\r' | sed -n 's/.*name="exit_reason" value="\([0-9]*\)".*/\1/p'; }
+expect_exit() { # $1 reason code (or "any"), $2 words
+  [ "$API" -lt 30 ] && return 0
+  for _ in $(seq 1 15); do
+    R=$(exit_reason)
+    if [ -n "$R" ] && { [ "$1" = any ] || [ "$R" = "$1" ]; }; then note "the app recorded why it was closed ($2): Android reason $R"; return 0; fi
+    sleep 1
+  done
+  fail "the app didn't record why it was closed ($2): found reason '$(exit_reason)'"
+}
+expect_exit any "end of the test run"
 
 # 3. The phone kills the app for memory (kill -9).
 PID=$(adb shell pidof "$APP" | tr -d '\r')
@@ -82,6 +94,7 @@ if [ -n "$PID" ]; then
   adb shell run-as "$APP" kill -9 "$PID" || adb shell kill -9 "$PID"
   sleep 3
   if wait_app_and_vpn 150; then note "monitoring came back after kill -9"; else fail "monitoring did not come back after the app was killed"; fi
+  expect_exit 2 "killed by the system"
 else
   fail "app process not running before the kill test"
 fi

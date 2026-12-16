@@ -261,6 +261,10 @@ data class SettingsState(
     val alwaysOn: Boolean? = null,
     /** When Android last stopped monitoring, in a sentence; null if it never has. */
     val lastStop: String? = null,
+    /** "Motorola", "Samsung"… or blank when the phone maker adds no limits of its own. */
+    val makerName: String = "",
+    val makerSteps: List<MakerStepUi> = emptyList(),
+    val makerHelpUrl: String? = null,
     val notificationsAllowed: Boolean = true,
     /** What the SIM says, for the setup: country code and phone company. */
     val simCountry: String = "",
@@ -299,3 +303,6 @@ data class SearchState(
 
 /** One result: what matched, a line about it, and the app to open when tapped. */
 data class SearchHit(val title: String, val detail: String, val pkg: String?, val isTracker: Boolean = false)
+
+/** One extra setting a phone maker needs, and whether a button can take the person there. */
+data class MakerStepUi(val title: String, val how: String, val canOpen: Boolean)

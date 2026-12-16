@@ -119,8 +119,9 @@ fun SetupScreen(s: SettingsState, actions: UiActions) {
                                 else actions.openSystemSettings(SystemScreen.NOTIFICATIONS)
                             }
                         }
-                        Body("On some phones (Motorola, Xiaomi, Samsung, OnePlus) also set Battery to Unrestricted in the app's own settings page.")
+                        Body("In the app's own settings page, also set Battery to Unrestricted (or turn on Allow background usage).")
                         ActionButton("Open app settings", Palette.Muted, modifier = Modifier.padding(top = 8.dp)) { actions.openSystemSettings(SystemScreen.APP_DETAILS) }
+                        MakerSteps(s, actions)
                     }
                 }
             }

@@ -47,6 +47,9 @@ interface UiActions {
     fun restartSetup() {}
     /** Ask Android to let Tracker Map keep running in the background. */
     fun requestBatteryExemption() {}
+    /** Opens the phone maker's own screen for one of its background settings (or the nearest screen there is). */
+    fun openMakerStep(index: Int) {}
+    fun openWeb(url: String) {}
     /** Save blocks and settings to a file of the person's choosing. */
     fun exportBackup() {}
     /** Read blocks and settings back from a file. */

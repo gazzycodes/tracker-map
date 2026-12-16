@@ -116,9 +116,10 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     ActionButton("App settings", Palette.Muted) { actions.openSystemSettings(SystemScreen.APP_DETAILS) }
                 }
                 Text(
-                    "On Motorola, Xiaomi, Samsung and OnePlus phones, also set Battery to Unrestricted in App settings.",
+                    "In App settings, also set Battery to Unrestricted (or turn on Allow background usage).",
                     color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 8.dp),
                 )
+                MakerSteps(s, actions)
                 Spacer(Modifier.height(12.dp))
                 KeyValue(
                     "Always-on VPN",
@@ -253,3 +254,22 @@ internal fun TextSetting(label: String, value: String, modifier: Modifier, onVal
     )
 }
 
+/** The extra settings this phone's maker adds, each with a button to its own screen where one can be opened. */
+@Composable
+internal fun MakerSteps(s: SettingsState, actions: UiActions) {
+    if (s.makerSteps.isEmpty()) return
+    Spacer(Modifier.height(14.dp))
+    Text("On your ${s.makerName} phone", color = Palette.Text, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    Text(
+        "${s.makerName} adds its own limits that can close Tracker Map even with the settings above. Check these too:",
+        color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp),
+    )
+    s.makerSteps.forEachIndexed { i, st ->
+        Text("${i + 1}. ${st.title}", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
+        Text(st.how, color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 2.dp))
+        if (st.canOpen) ActionButton("Open", Palette.Muted, modifier = Modifier.padding(top = 6.dp)) { actions.openMakerStep(i) }
+    }
+    s.makerHelpUrl?.let { url ->
+        ActionButton("More help for this phone", Palette.Muted, modifier = Modifier.padding(top = 12.dp)) { actions.openWeb(url) }
+    }
+}
