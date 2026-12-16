@@ -98,8 +98,17 @@ class E2eTest {
 
     private fun setWifi(on: Boolean) {
         sh("svc wifi " + if (on) "enable" else "disable")
-        if (on) waitUntil("Wi-Fi connected", 60_000) { H.net() == NetType.WIFI }
-        else waitUntil("on mobile data", 45_000) { H.net() == NetType.MOBILE }
+        if (on) {
+            // The Android 15 emulator on CI sometimes turns Wi-Fi back on without joining its network. Log what it
+            // says, then switch it off and on once more, as a person would, before calling it a failure.
+            val joined = runCatching { waitUntil("Wi-Fi connected", 30_000) { H.net() == NetType.WIFI } }.isSuccess
+            if (!joined) {
+                H.log("== emulator Wi-Fi did not rejoin after 30 s; switching it off and on again")
+                sh("cmd wifi status")
+                sh("svc wifi disable"); Thread.sleep(3_000); sh("svc wifi enable")
+                waitUntil("Wi-Fi connected", 60_000) { H.net() == NetType.WIFI }
+            }
+        } else waitUntil("on mobile data", 45_000) { H.net() == NetType.MOBILE }
         Thread.sleep(2_000) // let the VPN's own view of the network settle
     }
 
