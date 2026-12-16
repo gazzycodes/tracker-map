@@ -33,12 +33,13 @@ From build 13 on, new builds install over the old one as updates, and your histo
 ### Moving from build 12 or older
 
 Build 13 changed the app's ID to com.uruj.trackermap, so it installs as a separate app beside the old one.
-Your blocks and settings can come across; the connection history starts fresh in the new app.
+Your blocks, settings and connection history can all come across.
 
 1. In the old app, open **More > Settings**, and under **Blocks and settings** tap **Export** and save the file.
-   Tap **Export CSV** too if you want to keep the old history as a spreadsheet.
+   Tap **Export CSV** too and save that file, to bring the history across.
 2. Turn monitoring off in the old app. If you set it as your Always-on VPN, choose the new app there instead.
-3. Install build 13, open it and finish setup, then tap **Import** in the same place and pick the saved file.
+3. Install the new build, open it and finish setup, then tap **Import** in the same place and pick the saved file.
+   Tap **Import** again and pick the CSV to put the history back (build 14 and newer). Importing the same CSV twice adds nothing twice.
 4. Set the battery and background settings again for the new app; Settings shows the steps for your phone.
 5. Uninstall the old Tracker Map when you no longer need its history.
 

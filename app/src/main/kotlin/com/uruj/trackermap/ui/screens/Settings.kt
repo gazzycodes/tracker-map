@@ -203,7 +203,7 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     ActionButton("Share PCAP") { actions.sharePcap() }
                 }
                 Text("Blocks and settings", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
-                Text("Save them to a file to keep a copy or move them to another phone. History isn't included.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                Text("Save them to a file to keep a copy or move them to another phone. Import also takes a file from Export CSV and puts that history back.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ActionButton("Export") { actions.exportBackup() }
                     ActionButton("Import") { actions.importBackup() }

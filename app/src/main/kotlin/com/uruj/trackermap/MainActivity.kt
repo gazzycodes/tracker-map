@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
                         is UiEvent.Launch -> runCatching { startActivity(e.intent) }
                         is UiEvent.Toast -> Toast.makeText(this@MainActivity, e.text, Toast.LENGTH_LONG).show()
                         is UiEvent.CreateBackup -> runCatching { saveBackup.launch(e.name) }
-                        UiEvent.PickBackup -> runCatching { openBackup.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+                        UiEvent.PickBackup -> runCatching { openBackup.launch(arrayOf("application/json", "text/plain", "text/csv", "text/comma-separated-values", "application/csv", "application/vnd.ms-excel", "application/octet-stream")) }
                     }
                 }
             }

@@ -591,6 +591,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     /** The person picked a backup file to read. */
     fun readBackup(uri: Uri) = io {
+        // The same Import button takes both files: blocks and settings, or the history that Export CSV saved.
+        val isHistory = runCatching {
+            app.contentResolver.openInputStream(uri)!!.bufferedReader().use { com.uruj.trackermap.core.util.HistoryCsv.looksLike(it.readLine()) }
+        }.getOrDefault(false)
+        if (isHistory) { restoreHistory(uri); return@io }
         val msg = runCatching {
             val text = app.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
             require(text.length < 2_000_000) { "This file is too big to be a Tracker Map backup." }
@@ -600,6 +605,47 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         }.getOrElse { e -> (e as? IllegalArgumentException)?.message ?: "Couldn't read that file." }
         _events.tryEmit(UiEvent.Toast(msg))
     }.let { }
+
+    private suspend fun restoreHistory(uri: Uri) {
+        _events.tryEmit(UiEvent.Toast("Restoring history from the file…"))
+        val now = System.currentTimeMillis()
+        val msg = runCatching {
+            val r = app.contentResolver.openInputStream(uri)!!.bufferedReader().use { reader ->
+                val cols = com.uruj.trackermap.core.util.HistoryCsv.columns(reader.readLine().orEmpty())
+                    ?: throw IllegalArgumentException("That file isn't a Tracker Map history file.")
+                com.uruj.trackermap.data.HistoryRestore.restore(
+                    reader, cols, db, graph.intel(), app.packageManager,
+                    keepFromMs = now - graph.entitlements.historyDays * DAY, nowMs = now,
+                )
+            }
+            android.util.Log.i("TrackerMap", "history restore: $r")
+            refreshAfterRestore()
+            historyRestoreMessage(r, graph.entitlements.historyDays)
+        }.getOrElse { e -> (e as? IllegalArgumentException)?.message ?: "Couldn't read that file." }
+        _events.tryEmit(UiEvent.Toast(msg))
+    }
+
+    /** After a restore every screen that reads the database is out of date. */
+    private suspend fun refreshAfterRestore() {
+        runCatching { refreshSlow() }
+        withContext(Dispatchers.Main) { updatePulse() }
+    }
+
+    private fun historyRestoreMessage(r: com.uruj.trackermap.data.HistoryRestore.Result, days: Int): String {
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("d MMM")
+        val zone = java.time.ZoneId.systemDefault()
+        fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).format(fmt)
+        val parts = ArrayList<String>()
+        parts += when {
+            r.added > 0 -> "Restored ${r.added} connections from ${day(r.fromMs)} to ${day(r.toMs)}."
+            r.skipped > 0 -> "Nothing new: all ${r.skipped} connections in the file are already here."
+            else -> "Found no connections to restore in that file."
+        }
+        if (r.added > 0 && r.skipped > 0) parts += "${r.skipped} were already here."
+        if (r.tooOld > 0) parts += "${r.tooOld} older than $days days were left out."
+        if (r.damaged > 0) parts += "${r.damaged} damaged lines were skipped."
+        return parts.joinToString(" ")
+    }
 
     override fun search(query: String) {
         searchJob?.cancel()

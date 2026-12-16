@@ -122,6 +122,16 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         return ids
     }
 
+    /** "start|ip|port|pkg" for every connection in a time range: lets a restore skip rows that are already here. */
+    fun flowKeys(fromMs: Long, toMs: Long): HashSet<String> {
+        val out = HashSet<String>()
+        readableDatabase.rawQuery(
+            "SELECT start, ip, port, pkg FROM flows WHERE start >= ? AND start <= ?",
+            arrayOf(fromMs.toString(), toMs.toString()),
+        ).use { c -> while (c.moveToNext()) out += flowKey(c.getLong(0), c.getString(1), c.getInt(2), c.getString(3)) }
+        return out
+    }
+
     fun flows(fromMs: Long, toMs: Long = Long.MAX_VALUE, pkg: String? = null, limit: Int = 100_000): List<Flow> {
         val where = StringBuilder("start >= ? AND start < ?")
         val args = arrayListOf(fromMs.toString(), toMs.toString())
@@ -292,6 +302,16 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
 
     // First contacts
 
+    /** Adds an (app, domain) pair seen in restored history, or moves its first-seen time earlier. */
+    fun addOldContact(pkg: String, domain: String, atMs: Long, owner: String, cc: String?, tracker: Boolean) {
+        if (!addContact(pkg, domain, atMs, owner, cc, tracker)) {
+            writableDatabase.execSQL(
+                "UPDATE contacts SET first_at = ? WHERE pkg = ? AND domain = ? AND first_at > ?",
+                arrayOf<Any>(atMs, pkg, domain, atMs),
+            )
+        }
+    }
+
     /** Records an (app, domain) pair; returns true if it was never seen before. */
     fun addContact(pkg: String, domain: String, atMs: Long, owner: String, cc: String?, tracker: Boolean): Boolean {
         val cv = ContentValues().apply {
@@ -456,6 +476,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
 
     companion object {
         const val VERSION = 2
+        fun flowKey(start: Long, ip: String?, port: Int, pkg: String?) = "$start|${ip.orEmpty()}|$port|${pkg.orEmpty()}"
     }
 }
 
