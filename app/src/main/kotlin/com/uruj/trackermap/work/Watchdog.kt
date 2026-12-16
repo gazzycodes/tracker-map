@@ -23,7 +23,7 @@ import java.util.Locale
  */
 class WatchdogJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        Watchdog.check(this, "job")
+        Watchdog.check(this, params.extras.getString("from") ?: "job")
         return false
     }
 
@@ -32,6 +32,7 @@ class WatchdogJob : JobService() {
     companion object {
         const val PERIODIC_ID = 4202
         const val SOON_ID = 4203
+        const val SILENCE_ID = 4205
 
         fun schedule(context: Context) {
             val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
@@ -44,6 +45,29 @@ class WatchdogJob : JobService() {
                         .build(),
                 )
             }
+        }
+
+        /**
+         * Pushed back every minute while monitoring runs, so it only fires if monitoring went quiet:
+         * when Android kills the whole app with no warning and doesn't restart it, this brings it back
+         * within a few minutes instead of waiting for the 15-minute check.
+         */
+        fun armAfterSilence(context: Context) {
+            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            runCatching {
+                js.schedule(
+                    JobInfo.Builder(SILENCE_ID, ComponentName(context, WatchdogJob::class.java))
+                        .setMinimumLatency(3 * 60_000L)
+                        .setOverrideDeadline(5 * 60_000L)
+                        .setExtras(android.os.PersistableBundle().apply { putString("from", "after silence") })
+                        .build(),
+                )
+            }
+        }
+
+        fun disarmAfterSilence(context: Context) {
+            val js = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
+            runCatching { js.cancel(SILENCE_ID) }
         }
 
         /** A one-off check a few seconds from now, e.g. right after the service died. */

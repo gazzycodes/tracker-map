@@ -99,7 +99,9 @@ if [ -n "$PID" ]; then
   }
   KILLED_AT=$(adb shell "date '+%m-%d %H:%M:%S'" | tr -d '\r')
   sleep 3
-  if wait_app_and_vpn 150; then note "monitoring came back after kill -9"
+  # Android usually restarts it within seconds; when it doesn't, the app's own check after a few quiet minutes does.
+  T0=$(date +%s)
+  if wait_app_and_vpn 330; then note "monitoring came back after kill -9, after $(( $(date +%s) - T0 + 3 )) s"
   else
     fail "monitoring did not come back after the app was killed (killed at $KILLED_AT)"
     echo "::group::What Android did after the kill"

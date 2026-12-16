@@ -132,6 +132,7 @@ class TrackerVpnService : VpnService() {
     /** Turned off from the app, the tile or the notification. */
     internal fun stopFromApp() {
         graph.settings.update { it.copy(vpnWanted = false) }
+        com.uruj.trackermap.work.WatchdogJob.disarmAfterSilence(this)
         startJob?.cancel()
         val gen = startRequests
         scope.launch {
@@ -338,6 +339,7 @@ class TrackerVpnService : VpnService() {
             while (isActive) {
                 alivePrefs().edit().putLong("alive", System.currentTimeMillis()).apply()
                 runCatching { com.uruj.trackermap.work.Recovery.noteAlwaysOn(this@TrackerVpnService, isAlwaysOn) }
+                com.uruj.trackermap.work.WatchdogJob.armAfterSilence(this@TrackerVpnService)
                 delay(60_000)
             }
         }
