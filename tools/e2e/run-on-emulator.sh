@@ -56,7 +56,7 @@ adb install -r -t app/build/outputs/apk/androidTest/foss/debug/app-foss-debug-an
 adb push testtraffic/build/outputs/apk/debug/testtraffic-debug.apk /data/local/tmp/tt.apk
 adb shell pm clear "$APP"
 note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $API)"
-note "app memory limit: $(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d "\r")"
+note "app memory limit: $(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d "\r") (most $(adb shell getprop dalvik.vm.heapsize | tr -d "\r"))"
 
 # 1. A person using every feature.
 instrument com.ailegr.trackermap.e2e.E2eTest e2e
@@ -93,10 +93,21 @@ PID=$(adb shell pidof "$APP" | tr -d '\r')
 if [ -n "$PID" ]; then
   adb shell run-as "$APP" kill -9 "$PID" || adb shell kill -9 "$PID" || {
     # Some emulator images refuse both; a test image lets adb run as root for this one step.
-    adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; adb shell kill -9 "$PID" || note "kill -9 was refused on this emulator"
+    # Restarting adb as root ends the running log, so start it again.
+    adb root >/dev/null 2>&1; sleep 3; adb wait-for-device; stoplog; startlog
+    adb shell kill -9 "$PID" || note "kill -9 was refused on this emulator"
   }
+  KILLED_AT=$(adb shell "date '+%m-%d %H:%M:%S'" | tr -d '\r')
   sleep 3
-  if wait_app_and_vpn 150; then note "monitoring came back after kill -9"; else fail "monitoring did not come back after the app was killed"; fi
+  if wait_app_and_vpn 150; then note "monitoring came back after kill -9"
+  else
+    fail "monitoring did not come back after the app was killed (killed at $KILLED_AT)"
+    echo "::group::What Android did after the kill"
+    adb logcat -d -v threadtime 2>/dev/null | grep -E "$APP|TrackerMap|ActivityManager|ActiveServices|JobScheduler|Vpn" | grep -vE "TrackerMapE2E" | tail -120 | cut -c1-300
+    adb shell dumpsys activity services "$APP" 2>/dev/null | head -60
+    adb shell dumpsys jobscheduler 2>/dev/null | grep -A6 "$APP" | head -40
+    echo "::endgroup::"
+  fi
   NEWPID=$(adb shell pidof "$APP" | tr -d '\r')
   if [ "$NEWPID" = "$PID" ]; then note "this emulator didn't let the test kill the app (same process $PID), so the kill check was skipped"
   else expect_exit 2 "killed by the system"; fi
