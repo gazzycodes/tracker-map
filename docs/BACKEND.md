@@ -4,7 +4,7 @@ The app works fully without a server. Community scores are off by default. When 
 Settings and enters an https server address, the app sends one small report per app per day and can
 ask for an app's score (for example before installing it).
 
-The app side is in `app/src/main/kotlin/com/ailegr/trackermap/work/CrowdClient.kt` and
+The app side is in `app/src/main/kotlin/com/uruj/trackermap/work/CrowdClient.kt` and
 `core/.../insight/Reports.kt` (`CrowdReport`). The server is not built yet. This is what it needs.
 
 ## API

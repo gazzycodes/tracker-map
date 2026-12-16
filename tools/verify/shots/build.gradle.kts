@@ -8,7 +8,7 @@ plugins {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
-sourceSets { main { kotlin.srcDirs("src/main/kotlin", "../../../app/src/main/kotlin/com/ailegr/trackermap/ui") } }
+sourceSets { main { kotlin.srcDirs("src/main/kotlin", "../../../app/src/main/kotlin/com/uruj/trackermap/ui") } }
 
 val composeMp = "1.5.12"
 dependencies {

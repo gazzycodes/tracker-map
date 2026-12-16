@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.ailegr.trackermap"
+    namespace = "com.uruj.trackermap"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.ailegr.trackermap"
+        applicationId = "com.uruj.trackermap"
         // Android 10: the first version that tells a VPN which app owns a connection.
         minSdk = 29
         targetSdk = 35

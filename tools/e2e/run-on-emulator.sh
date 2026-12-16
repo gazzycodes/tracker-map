@@ -5,8 +5,8 @@
 set -u
 API="${API:-unknown}"
 OUT="e2e-out/api$API"; mkdir -p "$OUT"
-APP=com.ailegr.trackermap.debug
-TT=com.ailegr.trackermap.testtraffic
+APP=com.uruj.trackermap.debug
+TT=com.uruj.trackermap.testtraffic
 RUNNER="$APP.test/androidx.test.runner.AndroidJUnitRunner"
 FAILED=()
 note() { echo "== $*" | tee -a "$OUT/summary.txt"; }
@@ -59,7 +59,7 @@ note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $A
 note "app memory limit: $(adb shell getprop dalvik.vm.heapgrowthlimit | tr -d "\r") (most $(adb shell getprop dalvik.vm.heapsize | tr -d "\r"))"
 
 # 1. A person using every feature.
-instrument com.ailegr.trackermap.e2e.E2eTest e2e
+instrument com.uruj.trackermap.e2e.E2eTest e2e
 RETRIED=$(grep -o "TrackerMapE2E: RETRY [A-Za-z0-9_]*" "$OUT/logcat.txt" | sed 's/.*RETRY //' | sort -u | tr '\n' ' ')
 if [ -n "$RETRIED" ]; then note "needed a second try: $RETRIED"; else note "no test needed a second try"; fi
 
@@ -71,7 +71,7 @@ wait_app_and_vpn() { # $1 seconds: the app's process is alive again and the tunn
   for _ in $(seq 1 "$1"); do app_running && vpn_up && return 0; sleep 1; done; return 1
 }
 sleep 3
-adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP/com.ailegr.trackermap.MainActivity" >/dev/null
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$APP/com.uruj.trackermap.MainActivity" >/dev/null
 if wait_app_and_vpn 60; then note "opening the app after a force stop turned monitoring back on"
 else fail "opening the app after a force stop did not turn monitoring back on (process running: $(app_running && echo yes || echo no), tunnel: $(vpn_up && echo up || echo down))"; fi
 adb shell input keyevent KEYCODE_HOME
@@ -122,7 +122,7 @@ if wait_vpn 150; then note "monitoring came back after a reboot"; else fail "mon
 adb shell svc power stayon true
 
 # 5. A week of heavy use (300k connections): screens and analysis still fast.
-instrument com.ailegr.trackermap.e2e.PerfTest perf 15
+instrument com.uruj.trackermap.e2e.PerfTest perf 15
 
 # 6. 4,000 random taps, swipes and keys.
 # The emulator's own launcher sometimes crashes when monkey backs out to it; only this app's crashes count.

@@ -28,7 +28,19 @@ Android 10 or newer.
 5. A quick setup follows: your phone company and whether your plan has unlimited 5G, your data plan, and
    keeping the app running in the background. Every step can be skipped and run again from Settings.
 
-New builds install over the old one as updates, and your history and blocks stay.
+From build 13 on, new builds install over the old one as updates, and your history and blocks stay.
+
+### Moving from build 12 or older
+
+Build 13 changed the app's ID to com.uruj.trackermap, so it installs as a separate app beside the old one.
+Your blocks and settings can come across; the connection history starts fresh in the new app.
+
+1. In the old app, open **More > Settings**, and under **Blocks and settings** tap **Export** and save the file.
+   Tap **Export CSV** too if you want to keep the old history as a spreadsheet.
+2. Turn monitoring off in the old app. If you set it as your Always-on VPN, choose the new app there instead.
+3. Install build 13, open it and finish setup, then tap **Import** in the same place and pick the saved file.
+4. Set the battery and background settings again for the new app; Settings shows the steps for your phone.
+5. Uninstall the old Tracker Map when you no longer need its history.
 
 ## What it does
 
