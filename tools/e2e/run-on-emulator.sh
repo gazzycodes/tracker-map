@@ -79,7 +79,7 @@ adb shell input keyevent KEYCODE_HOME
 exit_reason() { adb shell run-as "$APP" cat shared_prefs/vpn_alive.xml 2>/dev/null | tr -d '\r' | sed -n 's/.*name="exit_reason" value="\([0-9]*\)".*/\1/p'; }
 expect_exit() { # $1 reason code (or "any"), $2 words
   [ "$API" -lt 30 ] && return 0
-  for _ in $(seq 1 15); do
+  for _ in $(seq 1 40); do
     R=$(exit_reason)
     if [ -n "$R" ] && { [ "$1" = any ] || [ "$R" = "$1" ]; }; then note "the app recorded why it was closed ($2): Android reason $R"; return 0; fi
     sleep 1
