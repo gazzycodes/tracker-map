@@ -48,6 +48,17 @@ data class AlertUi(
     val actions: List<AlertAction>,
 )
 
+/** One row of "Top apps today" on Pulse. */
+data class TopAppUi(
+    val pkg: String,
+    val label: String,
+    /** Connections to trackers today, blocked ones included, as the "to trackers" number counts them. */
+    val trackers: Int,
+    val blockedTrackers: Int,
+    val companies: Int,
+    val bytes: Long,
+)
+
 data class PulseState(
     val vpnOn: Boolean = false,
     /** Why monitoring isn't running, when it failed to start or was stopped by Android. */
@@ -84,6 +95,10 @@ data class PulseState(
     val arcs: List<Arc> = emptyList(),
     val topAlerts: List<AlertUi> = emptyList(),
     val feed: List<LiveEvent> = emptyList(),
+    /** Today's apps that reached trackers most, then used the most data: the "Top apps today" list. */
+    val topApps: List<TopAppUi> = emptyList(),
+    /** How many apps connected today in all, so the list can say how many more the Apps tab has. */
+    val topAppsTotal: Int = 0,
     /** Private DNS hides names from us; we suggest turning it to Automatic. */
     val privateDnsWarning: Boolean = false,
     /** Follow the phone's 12/24-hour clock setting. */

@@ -965,6 +965,72 @@ class E2eTest {
         find("mDNS discovery", 15_000)
     }
 
+    @Test fun t35_topAppsTodayOnPulse() {
+        // "Top apps today" on Pulse: the apps that reached trackers most today, with the same numbers the database
+        // gives, in the same order; a row opens the app, and See all opens the Apps tab.
+        H.ensureOn()
+        val since = System.currentTimeMillis()
+        traffic(listOf(google, facebook), dns = listOf("app-measurement.com"))
+        waitForFlows(since, "tracker connection saved", 30_000) { fs -> fs.any { it.isTracker } }
+        H.launch(); tab("Pulse")
+        find("Top apps today", 15_000)
+        val rowDesc = java.util.regex.Pattern.compile("(?s)(.+): (\\d+) connections to trackers today, (.+)\\. Opens the app\\.")
+        fun visibleRows(): List<Pair<Int, String>> = H.device.findObjects(By.desc(rowDesc)).mapNotNull { o ->
+            runCatching { o.visibleBounds.centerY() to o.contentDescription }.getOrNull()
+        }.sortedBy { it.first }
+        // Bring the whole list into view: drag its heading up near the top, as a person would.
+        fun headingToTop() {
+            val w = H.device.displayWidth / 2; val h = H.device.displayHeight
+            val y = runCatching { find("Top apps today", 10_000).visibleBounds.top }.getOrDefault(h / 2)
+            if (y > h / 5) { H.device.swipe(w, y, w, h / 8, 40); Thread.sleep(800) }
+        }
+        headingToTop()
+        var lastSeen = ""
+        waitUntil("Top apps today matches today's connections", 45_000) {
+            val ranked = com.uruj.trackermap.core.insight.TopApps.rank(graph.db.flows(graph.analyzer.dayStart(System.currentTimeMillis())))
+            val dbCount = ranked.associate { graph.catalog.label(it.packageName) to it.trackers }
+            val got = visibleRows().mapNotNull { (_, d) -> rowDesc.matcher(d).takeIf { it.matches() }?.let { m -> m.group(1)!! to m.group(2)!!.toInt() } }
+            lastSeen = "db=${ranked.take(8).map { graph.catalog.label(it.packageName) + "=" + it.trackers }} screen=$got"
+            val tt = ranked.firstOrNull { it.packageName == TT }
+            // Each row on screen has today's tracker count for its app, rows go from most trackers down,
+            // no row has fewer trackers than an app left off the list, and our helper app is there.
+            val fifth = ranked.getOrNull(com.uruj.trackermap.MainViewModel.TOP_APPS - 1)?.trackers ?: 0
+            val ttInTop = ranked.indexOfFirst { it.packageName == TT } in 0 until com.uruj.trackermap.MainViewModel.TOP_APPS
+            tt != null && tt.trackers > 0 && got.isNotEmpty() &&
+                got.all { (label, n) -> dbCount[label] == n && n >= fifth } &&
+                got.zipWithNext().all { (x, y) -> x.second >= y.second } &&
+                (!ttInTop || got.any { it.first == "Traffic Test" && it.second == tt.trackers })
+        }
+        H.log("top apps: $lastSeen")
+        // The row opens the app's page, and back comes home.
+        val row = H.device.findObject(By.desc(java.util.regex.Pattern.compile("(?s)Traffic Test: \\d+ connections to trackers today.*")))
+            ?: H.device.findObject(By.desc(rowDesc)) ?: throw AssertionError("no Top apps row on screen: $lastSeen")
+        row.click(); H.device.waitForIdle(2_000)
+        find("Who it talks to", 10_000)
+        H.device.pressBack()
+        find("Top apps today", 10_000)
+        tap("See all ›")
+        find("Most trackers", 10_000, scroll = false)
+        find("Last 7 days", 10_000, scroll = false)
+        tab("Pulse")
+        // Big text, as on many phones: the row still shows its name and tracker count.
+        val before = sh("settings get system font_scale").trim()
+        try {
+            sh("settings put system font_scale 1.3"); Thread.sleep(1_500)
+            H.launch(); tab("Pulse")
+            find("Top apps today", 15_000)
+            headingToTop()
+            waitUntil("rows still readable with big text", 20_000) {
+                H.device.findObjects(By.desc(rowDesc)).any { o ->
+                    val b = o.visibleBounds
+                    b.width() > 0 && b.right <= H.device.displayWidth && b.left >= 0
+                }
+            }
+        } finally {
+            sh("settings put system font_scale ${if (before.isEmpty() || before == "null") "1.0" else before}")
+        }
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()

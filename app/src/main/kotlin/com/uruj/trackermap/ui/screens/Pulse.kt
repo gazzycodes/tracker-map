@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,7 +67,7 @@ import java.util.Locale
 
 /** Home: the globe, today's numbers, the three alerts that matter, and the live feed. */
 @Composable
-fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, contentPadding: PaddingValues) {
+fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, onOpenApps: () -> Unit = {}, contentPadding: PaddingValues) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { PulseHeader(s, actions) }
         item {
@@ -80,6 +81,23 @@ fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, con
         if (s.topAlerts.isNotEmpty()) {
             item { SectionLabel("Needs a look") }
             items(s.topAlerts, key = { "a" + it.key }) { a -> AlertMini(a, onOpenAlerts); Spacer(Modifier.size(8.dp)) }
+        }
+        // Which apps did what today, the ones that reached trackers most first. Hidden until there is
+        // something to show or monitoring is on, so a first run isn't a list of blanks.
+        if (s.topApps.isNotEmpty() || s.vpnOn) {
+            item { TopAppsHeader(s, onOpenApps) }
+            if (s.topApps.isEmpty()) {
+                item { Text("Apps that connect today show here, the ones that reach trackers most first.", color = Palette.Muted, fontSize = 14.sp) }
+            } else {
+                item {
+                    GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                        s.topApps.forEachIndexed { i, a ->
+                            if (i > 0) Box(Modifier.fillMaxWidth().padding(start = 44.dp).height(1.dp).background(Palette.Faint.copy(alpha = 0.5f)))
+                            TopAppRow(a, actions)
+                        }
+                    }
+                }
+            }
         }
         item { SectionLabel(if (s.feed.isEmpty()) "Live" else "Live · ${Format.plural(s.apps, "app")} online today") }
         if (s.feed.isEmpty()) {
@@ -242,6 +260,53 @@ private fun AlertMini(a: AlertUi, onOpen: () -> Unit) {
                 Text(a.title, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(a.whenText, style = Type.Mono.copy(color = c))
             }
+        }
+    }
+}
+
+@Composable
+private fun TopAppsHeader(s: PulseState, onOpenApps: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel("Top apps today", Modifier.weight(1f))
+        Text(
+            "See all ›",
+            style = Type.Mono.copy(color = Palette.Cyan),
+            modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(8.dp))
+                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open the Apps tab") { onOpenApps() }
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** An app's day in one row: who it is, what it reached, and a tap opens the app's page. */
+@Composable
+private fun TopAppRow(a: com.uruj.trackermap.ui.model.TopAppUi, actions: UiActions) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val detail = buildString {
+        append(Format.plural(a.companies, "company", "companies"))
+        append(" · ").append(Format.bytes(a.bytes))
+        if (a.blockedTrackers > 0) append(" · ").append(a.blockedTrackers).append(" blocked")
+    }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open the app") {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                actions.openApp(a.pkg)
+            }
+            .semantics { contentDescription = "${a.label}: ${a.trackers} connections to trackers today, $detail. Opens the app." }
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIcon(a.pkg, a.label, 32.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(a.label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(detail, color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            Text("${a.trackers}", style = Type.NumberSmall.copy(fontSize = 18.sp, color = if (a.trackers > 0) Palette.Amber else Palette.Muted))
+            Text("to trackers", style = Type.Mono.copy(fontSize = 10.sp))
         }
     }
 }

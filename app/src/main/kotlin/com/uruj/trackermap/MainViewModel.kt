@@ -210,6 +210,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 com.uruj.trackermap.core.insight.PlanKind.UNLIMITED -> ""
             },
             phoneScore = _pulse.value.phoneScore,
+            topApps = _pulse.value.topApps, topAppsTotal = _pulse.value.topAppsTotal,
             arcs = s.arcs,
             topAlerts = alerts.sortedWith(compareByDescending<AlertUi> { it.severity }).take(3),
             feed = s.feed,
@@ -225,8 +226,15 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val today = graph.analyzer.dayStart(now)
         refreshAlerts()
         scoreCache = graph.analyzer.scores(now - 7 * DAY)
-        val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, db.flows(today))
-        withContext(Dispatchers.Main) { _pulse.value = _pulse.value.copy(phoneScore = phone); updatePulse() }
+        val todayFlows = db.flows(today)
+        val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, todayFlows)
+        val ranked = com.uruj.trackermap.core.insight.TopApps.rank(todayFlows)
+        val top = ranked.take(TOP_APPS).map { d ->
+            com.uruj.trackermap.ui.model.TopAppUi(d.packageName, graph.catalog.label(d.packageName), d.trackers, d.blockedTrackers, d.companies, d.bytes)
+        }
+        withContext(Dispatchers.Main) {
+            _pulse.value = _pulse.value.copy(phoneScore = phone, topApps = top, topAppsTotal = ranked.size); updatePulse()
+        }
         refreshApps(now)
         refreshNight(now)
         refreshReceipt()
@@ -850,6 +858,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     companion object {
         const val DAY = 24 * 3_600_000L
+        /** Rows in "Top apps today" on Pulse: enough to see who stands out, short enough to keep Live in view. */
+        const val TOP_APPS = 5
         @Suppress("unused") private val unusedSeverity = Severity.INFO
     }
 }

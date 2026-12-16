@@ -101,7 +101,7 @@ fun TrackerMapUi(s: Screens, actions: UiActions, nav: Nav) {
                 } else if (key == "today") {
                     TodayScreen(s.today, actions, pad)
                 } else when (nav.tab) {
-                    Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, contentPadding = pad)
+                    Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, onOpenApps = { nav.tab = Tab.APPS }, contentPadding = pad)
                     Tab.APPS -> AppsScreen(s.apps, s.sort, s.showSystem, actions, pad)
                     Tab.NIGHT -> NightScreen(s.night, actions, pad)
                     Tab.ALERTS -> AlertsScreen(s.alerts, s.contacts, s.dismissed, actions, pad)
