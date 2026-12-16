@@ -142,7 +142,7 @@ if grep -E "FATAL EXCEPTION|ANR in $APP" -A3 "$OUT/logcat.txt" | grep -q "$APP";
 else note "no crash or freeze of the app in logcat"; fi
 
 adb pull "/sdcard/Android/data/$APP/files/e2e" "$OUT/screens" >/dev/null 2>&1 || true
-grep -E "PERF |PSS grew" "$OUT/logcat.txt" | sed 's/.*TrackerMapE2E: //' >> "$OUT/summary.txt" || true
+grep -E "PERF |PSS grew|== local discovery" "$OUT/logcat.txt" | sed 's/.*TrackerMapE2E: //' >> "$OUT/summary.txt" || true
 
 # Diagnostics in the job log itself (artifacts are not always reachable): for each failed test, the app's,
 # the helper app's and the relay's log lines while it ran, and the text that was on screen when it failed.
