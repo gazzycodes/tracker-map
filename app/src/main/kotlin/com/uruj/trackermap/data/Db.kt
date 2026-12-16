@@ -68,6 +68,24 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createDeviceEvents(db)
+        if (oldVersion < 3) relabelLocalNetwork(db)
+    }
+
+    /**
+     * Rows saved before build 15 show multicast and broadcast (device discovery on the local network) as "Unknown".
+     * Give them the same label new rows get, and drop their first-contact entries, which weren't new servers.
+     */
+    private fun relabelLocalNetwork(db: SQLiteDatabase) {
+        val ips = db.rawQuery("SELECT DISTINCT ip FROM flows WHERE ip LIKE '2__.%' OR ip LIKE 'ff%' OR ip LIKE 'FF%'", null)
+            .use { c -> c.list { it.getString(0) } }
+            .filter { t -> com.uruj.trackermap.core.net.IpAddr.parse(t.orEmpty())?.let { com.uruj.trackermap.core.intel.LocalNet.isMulticast(it) || com.uruj.trackermap.core.intel.LocalNet.isBroadcast(it) } == true }
+        for (ip in ips) {
+            db.execSQL(
+                "UPDATE flows SET owner = ?, category = ?, cc = NULL, company = NULL, asn = 0, tracker = 0 WHERE ip = ?",
+                arrayOf(com.uruj.trackermap.core.intel.LocalNet.OWNER, com.uruj.trackermap.core.intel.LocalNet.CATEGORY, ip),
+            )
+            db.execSQL("DELETE FROM contacts WHERE domain = ?", arrayOf(ip))
+        }
     }
 
     private fun createDeviceEvents(db: SQLiteDatabase) {
@@ -156,7 +174,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     data class AppTotals(val pkg: String, val up: Long, val down: Long, val connections: Int, val trackers: Int, val companies: Int, val lastMs: Long, val blocked: Int)
 
     fun appTotals(fromMs: Long): List<AppTotals> = readableDatabase.rawQuery(
-        """SELECT pkg, SUM(up), SUM(down), COUNT(*), SUM(tracker), COUNT(DISTINCT owner), MAX(start), SUM(blocked)
+        """SELECT pkg, SUM(up), SUM(down), COUNT(*), SUM(tracker), COUNT(DISTINCT CASE WHEN category = 'local_network' THEN NULL ELSE owner END), MAX(start), SUM(blocked)
            FROM flows WHERE start >= ? AND pkg IS NOT NULL GROUP BY pkg""",
         arrayOf(fromMs.toString()),
     ).use { c -> c.list { AppTotals(it.getString(0), it.getLong(1), it.getLong(2), it.getInt(3), it.getInt(4), it.getInt(5), it.getLong(6), it.getInt(7)) } }
@@ -475,7 +493,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     )
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         fun flowKey(start: Long, ip: String?, port: Int, pkg: String?) = "$start|${ip.orEmpty()}|$port|${pkg.orEmpty()}"
     }
 }

@@ -396,7 +396,9 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         // An app's own analytics server keeps its full name, so it stands apart from the app's other servers.
         val domains = flows.groupBy { f -> f.host?.let { h -> if (Domains.isOwnAnalytics(h)) h.lowercase() else Domains.registrable(h) } ?: f.ip }.map { (d, fs) ->
             val c = intel.countries[fs.firstNotNullOfOrNull { it.countryCode }]
-            DomainRow(d, fs.first().owner, c?.flag ?: "🌐", c?.name ?: "", fs.size, fs.sumOf { it.bytes }, fs.any { it.isTracker }, fs.all { it.blocked },
+            val local = fs.first().isLocalNetwork
+            DomainRow(d, fs.first().owner, if (local) "🏠" else c?.flag ?: "🌐",
+                if (local) com.uruj.trackermap.core.intel.LocalNet.shortName(fs.first().ip, fs.first().port) else c?.name ?: "", fs.size, fs.sumOf { it.bytes }, fs.any { it.isTracker }, fs.all { it.blocked },
                 ownAnalytics = fs.none { it.isTracker } && Domains.isOwnAnalytics(d))
         }.sortedByDescending { it.connections }
         val versions = db.versions(pkg)
@@ -685,7 +687,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                     val allBlocked = g.all { it.blocked }
                     com.uruj.trackermap.ui.model.TodayRow(
                         key = "${f.packageName}|${f.label}", title = f.label,
-                        detail = "${app(f.packageName)} · ${f.owner.ifBlank { "unknown owner" }} · ${place(f.countryCode)}",
+                        detail = "${app(f.packageName)} · ${f.owner.ifBlank { "unknown owner" }} · " +
+                            if (f.isLocalNetwork) "🏠 " + com.uruj.trackermap.core.intel.LocalNet.shortName(f.ip, f.port) else place(f.countryCode),
                         extra = "${g.size}× · ${Format.bytes(g.sumOf { it.bytes })} · last ${Format.minutesAgo(now, g.maxOf { it.startMs })}" +
                             (if (allBlocked) " · blocked" else if (g.any { it.blocked }) " · some blocked" else "") +
                             (f.category?.let { " · $it" } ?: ""),
@@ -696,7 +699,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             }
             TodayKind.COMPANIES -> {
                 // Blocked connections never reached the company, so they don't count here, as on Pulse.
-                val groups = flows.filter { !it.blocked }.groupBy { it.owner }.entries.sortedByDescending { it.value.size }
+                // Nor did multicast and broadcast on the local network, which have no company.
+                val groups = flows.filter { !it.blocked && !it.isLocalNetwork }.groupBy { it.owner }.entries.sortedByDescending { it.value.size }
                 headline = "${n(groups.size)} companies got data today"
                 rows = groups.take(cap).map { (owner, g) ->
                     val top = g.mapNotNull { it.packageName }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
@@ -711,7 +715,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 show(com.uruj.trackermap.ui.model.TodayListState(kind, false, headline, rows, (groups.size - cap).coerceAtLeast(0)))
             }
             TodayKind.COUNTRIES -> {
-                val groups = flows.filter { !it.blocked }.groupBy { it.countryCode }.entries
+                val groups = flows.filter { !it.blocked && !it.isLocalNetwork }.groupBy { it.countryCode }.entries
                     .sortedWith(compareBy<Map.Entry<String?, List<com.uruj.trackermap.core.model.Flow>>> { it.key == null }.thenByDescending { it.value.size })
                 headline = "Data went to ${n(groups.count { it.key != null })} countries today"
                 rows = groups.take(cap).map { (cc, g) ->

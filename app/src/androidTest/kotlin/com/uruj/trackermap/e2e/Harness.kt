@@ -320,12 +320,13 @@ object H {
     }
 
     /** Has the helper app fetch [urls] (and resolve [dns]) and returns what happened, as the helper app saw it. */
-    fun traffic(urls: List<String>, dns: List<String> = emptyList(), background: Boolean = false, repeat: Int = 1, timeoutMs: Long = 90_000): Result {
+    fun traffic(urls: List<String>, dns: List<String> = emptyList(), background: Boolean = false, repeat: Int = 1, timeoutMs: Long = 90_000, udp: List<String> = emptyList()): Result {
         val run = UUID.randomUUID().toString().take(8)
         val extras = buildString {
             append(" --es run $run")
             if (urls.isNotEmpty()) append(" --es urls ${urls.joinToString(",")}")
             if (dns.isNotEmpty()) append(" --es dns ${dns.joinToString(",")}")
+            if (udp.isNotEmpty()) append(" --es udp ${udp.joinToString(",")}")
             if (repeat > 1) append(" --es repeat $repeat")
         }
         if (background) sh("am broadcast -f 32 -n $TT/.TrafficReceiver$extras")

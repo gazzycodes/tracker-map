@@ -85,7 +85,7 @@ class Recorder(
             trackers = flows.count { it.isTracker },
             blocked = flows.count { it.blocked },
             // As when counting live: a blocked connection never reached the company or country.
-            companies = flows.filter { !it.blocked }.map { it.owner }.toSet(),
+            companies = flows.filter { !it.blocked && !it.isLocalNetwork }.map { it.owner }.toSet(),
             countries = flows.filter { !it.blocked }.mapNotNull { it.countryCode }.toSet(),
             apps = flows.mapNotNull { it.packageName }.toSet(),
             bytes = flows.sumOf { it.bytes },
@@ -151,7 +151,8 @@ class Recorder(
                 // dual-stack race (an app opens IPv6 and IPv4 at once and drops the slower one before
                 // saying which site it wants). It isn't a new server, so wait for data or a name.
                 var isNew = false
-                if (!a.contactDone && f.packageName != null && (f.host != null || a.up > 0)) {
+                // Local discovery (multicast, broadcast) isn't a new server: it never makes a first-contact entry.
+                if (!a.contactDone && f.packageName != null && !f.isLocalNetwork && (f.host != null || a.up > 0)) {
                     a.contactDone = true
                     isNew = runCatching {
                         graph.db.addContact(f.packageName!!, f.host?.let(Domains::registrable) ?: f.ip, f.startMs, f.owner, f.countryCode, f.isTracker)
@@ -187,7 +188,7 @@ class Recorder(
             connections = today.connections + 1,
             trackers = today.trackers + if (f.isTracker) 1 else 0,
             blocked = today.blocked + if (f.blocked) 1 else 0,
-            companies = if (f.blocked) today.companies else today.companies + f.owner,
+            companies = if (f.blocked || f.isLocalNetwork) today.companies else today.companies + f.owner,
             countries = if (f.countryCode == null || f.blocked) today.countries else today.countries + f.countryCode!!,
             apps = if (f.packageName == null) today.apps else today.apps + f.packageName!!,
         )
@@ -203,14 +204,14 @@ class Recorder(
         val ownDns = s.dstPort == 853 || (pdns != null && a.host?.lowercase() == pdns)
         // Keep the provider's name where it's known (for example "AdGuard (your Private DNS)"), so it's clear whose it is.
         val d = if (ownDns) d0.copy(owner = if (d0.companyId != null) "${d0.owner} ($PRIVATE_DNS_SUFFIX)" else PRIVATE_DNS_OWNER) else d0
-        return Flow(
+        return com.uruj.trackermap.core.intel.LocalNet.label(Flow(
             id = a.rowId, uid = s.uid, packageName = a.pkg, startMs = s.startedAtMs,
             endMs = if (a.ended) a.endMs else nowMs, host = a.host, ip = if (ipKnown) s.dst.toString() else "",
             port = s.dstPort, protocol = s.protocol, countryCode = d.countryCode, asn = d.asn, owner = d.owner,
             companyId = d.companyId, category = if (ownDns) PRIVATE_DNS_CATEGORY else d.category,
             isTracker = !ownDns && com.uruj.trackermap.core.intel.FirstParty.isTracker(a.pkg, d), bytesUp = a.up, bytesDown = a.down,
             screenOn = a.screenOn, net = a.net, blocked = a.blocked, randomName = d.randomName, stalkerware = d.stalkerware != null,
-        )
+        ))
     }
 
     private fun liveEvent(f: Flow, intel: Intel, isNew: Boolean): LiveEvent {
@@ -220,7 +221,9 @@ class Recorder(
         val verb = if (f.blocked) "blocked from" else "→"
         return LiveEvent(
             id = f.id, atMs = f.startMs, pkg = f.packageName, appLabel = app, destination = f.label, owner = f.owner,
-            countryCode = f.countryCode, countryName = c?.name ?: "", flag = c?.flag ?: "🌐", isTracker = f.isTracker,
+            countryCode = f.countryCode,
+            countryName = if (f.isLocalNetwork) com.uruj.trackermap.core.intel.LocalNet.shortName(f.ip, f.port) else c?.name ?: "",
+            flag = if (f.isLocalNetwork) "🏠" else c?.flag ?: "🌐", isTracker = f.isTracker,
             blocked = f.blocked, upBytes = f.bytesUp, downBytes = f.bytesDown,
             tone = LiveHub.tone(f.isTracker, f.blocked, isNew, f.randomName || f.stalkerware),
             sentence = "$app $verb ${f.label}" + if (where.isNotEmpty()) " ($where)" else "",

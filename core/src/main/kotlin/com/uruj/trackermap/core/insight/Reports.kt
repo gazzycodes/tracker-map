@@ -27,7 +27,7 @@ data class AppScore(
 
 object Scores {
     fun app(app: AppInfo?, pkg: String, flows: List<Flow>): AppScore {
-        val companies = flows.map { it.owner }.toSet()
+        val companies = flows.filter { !it.isLocalNetwork }.map { it.owner }.toSet()
         val trackerCos = flows.filter { it.isTracker }.map { it.owner }.toSet()
         val countries = flows.mapNotNull { it.countryCode }.toSet()
         val trackerConn = flows.count { it.isTracker }.toDouble() / flows.size.coerceAtLeast(1)
@@ -118,7 +118,7 @@ object ReceiptBuilder {
         phoneScore: Int,
         isNight: (Flow) -> Boolean,
     ): Receipt {
-        val companies = flows.groupBy { it.owner }.mapValues { e -> e.value.size.toLong() }
+        val companies = flows.filter { !it.isLocalNetwork }.groupBy { it.owner }.mapValues { e -> e.value.size.toLong() }
         val countries = flows.mapNotNull { it.countryCode }.groupingBy { it }.eachCount()
         val trackerByApp = flows.filter { it.isTracker && it.packageName != null }.groupingBy { it.packageName!! }.eachCount()
         val mobile = flows.filter { plan.counts(it.net) }.sumOf { it.bytes }

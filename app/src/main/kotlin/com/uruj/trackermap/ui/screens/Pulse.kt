@@ -264,7 +264,7 @@ private fun FeedRow(e: LiveEvent, use24h: Boolean, actions: UiActions) {
                 "${e.appLabel} → ${e.destination}", color = if (e.tone == Tone.BLOCKED) Palette.Grey else Palette.Text, fontSize = 14.sp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (e.blocked) TextDecoration.LineThrough else null,
             )
-            Text("${e.flag} ${e.owner} · ${e.countryName}", color = c.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${e.flag} " + listOf(e.owner, e.countryName).filter { it.isNotBlank() }.joinToString(" · "), color = c.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (e.upBytes + e.downBytes > 0) Text(Format.bytes(e.upBytes + e.downBytes), style = Type.Mono.copy(fontSize = 11.sp))
     }

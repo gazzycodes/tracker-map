@@ -192,7 +192,7 @@ private fun CompanyRow(n: CompanyNode, d: AppDetailState, actions: UiActions) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(n.name, color = if (n.blocked) Palette.Grey else Palette.Text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val what = listOfNotNull(n.category?.replace('_', ' '), "${n.connections}×", Format.bytes(n.bytes), n.countries.take(3).joinToString(" ").ifBlank { null })
+            val what = listOfNotNull(n.category?.let { if (it == com.uruj.trackermap.core.intel.LocalNet.CATEGORY) "to devices on your network" else it.replace('_', ' ') }, "${n.connections}×", Format.bytes(n.bytes), n.countries.take(3).joinToString(" ").ifBlank { null })
             Text(what.joinToString(" · "), style = Type.Mono.copy(fontSize = 11.sp, color = col.copy(alpha = 0.8f)), maxLines = 1)
         }
         if (d.controls.canBlockCompanies && n.companyId != null) {

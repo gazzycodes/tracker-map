@@ -89,6 +89,8 @@ data class Flow(
     val bytes get() = bytesUp + bytesDown
     /** The name we show: the host, or the bare IP when the app hid its name. */
     val label get() = host ?: ip
+    /** Multicast or broadcast to devices on the local network: no company, no country, never a tracker. */
+    val isLocalNetwork get() = category == com.uruj.trackermap.core.intel.LocalNet.CATEGORY
 }
 
 /** A version of an app and when we first saw it. */

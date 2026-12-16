@@ -918,6 +918,35 @@ class E2eTest {
         assertEquals(1, db.flows(t, t + 1).count { it.host == "restore-test.example" })
     }
 
+    @Test fun t34_localDiscoveryIsLabelledLocalNetwork() {
+        // Spotify-style SSDP and Android-style mDNS packets: recorded as UDP to those ports, named "Local network",
+        // and kept out of company, country and tracker counts.
+        H.ensureOn()
+        val since = System.currentTimeMillis()
+        val r = traffic(emptyList(), udp = listOf("239.255.255.250:1900", "224.0.0.251:5353"))
+        H.log("udp sends: " + r.raw.filter { it.contains("udp-") }.joinToString(" | "))
+        val flows = waitForFlows(since, "discovery packets recorded", 30_000) { fs ->
+            fs.any { it.ip == "239.255.255.250" } && fs.any { it.ip == "224.0.0.251" }
+        }
+        for ((ip, port) in listOf("239.255.255.250" to 1900, "224.0.0.251" to 5353)) {
+            val f = flows.first { it.ip == ip }
+            H.log("captured $ip: proto=${f.protocol} port=${f.port} up=${f.bytesUp} owner=${f.owner} category=${f.category} cc=${f.countryCode}")
+            assertEquals("$ip protocol", 17, f.protocol)
+            assertEquals("$ip port", port, f.port)
+            assertEquals(com.uruj.trackermap.core.intel.LocalNet.OWNER, f.owner)
+            assertTrue(f.isLocalNetwork)
+            assertEquals(null, f.countryCode)
+            assertTrue(!f.isTracker)
+        }
+        val today = graph.live.snapshot.value.today
+        assertTrue("Local network counted as a company", com.uruj.trackermap.core.intel.LocalNet.OWNER !in today.companies)
+        assertTrue("no first-contact entry for local discovery",
+            graph.db.contacts(since - 1, 500).none { it.domain == "239.255.255.250" || it.domain == "224.0.0.251" })
+        H.launch(); tab("Pulse")
+        find("SSDP discovery", 15_000)
+        find("mDNS discovery", 15_000)
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()

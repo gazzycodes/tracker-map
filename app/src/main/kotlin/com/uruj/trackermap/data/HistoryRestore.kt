@@ -59,17 +59,18 @@ object HistoryRestore {
             val key = Db.flowKey(r.startMs, r.ip, r.port, r.packageName)
             if (!have.add(key)) { skipped++; continue }
             val d = intel.describe(r.host, IpAddr.parse(r.ip))
-            batch += Flow(
+            val flow = com.uruj.trackermap.core.intel.LocalNet.label(Flow(
                 id = 0, uid = uid(r.packageName), packageName = r.packageName, startMs = r.startMs, endMs = r.startMs,
                 host = r.host, ip = r.ip, port = r.port, protocol = if (r.port == 443 || r.port == 80) 6 else 0,
                 // Keep what the app showed at the time; fill in what the file doesn't carry from the offline data.
                 countryCode = r.countryCode ?: d.countryCode, asn = d.asn, owner = r.owner, companyId = d.companyId,
                 category = r.category ?: d.category, isTracker = r.isTracker, bytesUp = r.bytesUp, bytesDown = r.bytesDown,
                 screenOn = r.screenOn, net = r.net, blocked = r.blocked, randomName = d.randomName, stalkerware = d.stalkerware != null,
-            )
+            ))
+            batch += flow
             added++
             val pkg = r.packageName
-            if (pkg != null) {
+            if (pkg != null && !flow.isLocalNetwork) {
                 val domain = r.host?.let(Domains::registrable) ?: r.ip
                 if (seenContacts.add("$pkg|$domain")) {
                     runCatching { db.addOldContact(pkg, domain, r.startMs, r.owner, r.countryCode, r.isTracker) }

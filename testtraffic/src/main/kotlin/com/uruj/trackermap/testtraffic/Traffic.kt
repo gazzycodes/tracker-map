@@ -35,6 +35,8 @@ object Traffic {
         val urls = extras?.getString("urls")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val names = extras?.getString("dns")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val repeat = extras?.getString("repeat")?.toIntOrNull() ?: 1
+        // "address:port" pairs that get one small datagram each, like the discovery packets apps send on Wi-Fi.
+        val datagrams = extras?.getString("udp")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
         val pool = Executors.newFixedThreadPool(4)
         repeat(repeat) {
             for (n in names) pool.execute {
@@ -46,10 +48,30 @@ object Traffic {
                 }
             }
             for (u in urls) pool.execute { fetch(run, u) }
+            for (d in datagrams) pool.execute { datagram(run, d) }
         }
         pool.shutdown()
         pool.awaitTermination(60, TimeUnit.SECONDS)
         Log.i(TAG, "TT $run done")
+    }
+
+    private fun datagram(run: String, target: String) {
+        try {
+            val host = target.substringBeforeLast(':')
+            val port = target.substringAfterLast(':').toInt()
+            // A real SSDP search or mDNS question, so the packet looks like what Spotify or Android sends.
+            val payload = if (port == 1900) {
+                "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n".toByteArray()
+            } else {
+                byteArrayOf(0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0) +
+                    "_googlecast._tcp.local".split('.').flatMap { listOf(it.length.toByte()) + it.toByteArray().toList() }.toByteArray() +
+                    byteArrayOf(0, 0, 12, 0, 1)
+            }
+            java.net.DatagramSocket().use { s -> s.send(java.net.DatagramPacket(payload, payload.size, InetAddress.getByName(host), port)) }
+            Log.i(TAG, "TT $run udp-ok $target")
+        } catch (e: Exception) {
+            Log.i(TAG, "TT $run udp-fail $target ${e.javaClass.simpleName}")
+        }
     }
 
     private fun fetch(run: String, u: String) {
