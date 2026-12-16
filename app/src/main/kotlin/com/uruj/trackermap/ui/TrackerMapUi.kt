@@ -52,6 +52,7 @@ import com.uruj.trackermap.ui.screens.ScanScreen
 import com.uruj.trackermap.ui.screens.SettingsScreen
 import com.uruj.trackermap.ui.screens.SetupScreen
 import com.uruj.trackermap.ui.screens.SearchScreen
+import com.uruj.trackermap.ui.screens.TodayScreen
 import com.uruj.trackermap.ui.theme.Palette
 import com.uruj.trackermap.ui.theme.TrackerMapTheme
 
@@ -63,11 +64,12 @@ class Nav {
     var tab by mutableStateOf(Tab.PULSE)
     var more by mutableStateOf(MorePage.MENU)
 
-    fun canGoBack(detailOpen: Boolean) = detailOpen || (tab == Tab.MORE && more != MorePage.MENU) || tab != Tab.PULSE
+    fun canGoBack(detailOpen: Boolean, todayOpen: Boolean = false) = detailOpen || todayOpen || (tab == Tab.MORE && more != MorePage.MENU) || tab != Tab.PULSE
 
-    fun back(actions: UiActions, detailOpen: Boolean) {
+    fun back(actions: UiActions, detailOpen: Boolean, todayOpen: Boolean = false) {
         when {
             detailOpen -> actions.closeApp()
+            todayOpen -> actions.closeToday()
             tab == Tab.MORE && more != MorePage.MENU -> more = MorePage.MENU
             else -> tab = Tab.PULSE
         }
@@ -90,12 +92,14 @@ fun TrackerMapUi(s: Screens, actions: UiActions, nav: Nav) {
             val pad = PaddingValues(start = 18.dp, end = 18.dp, bottom = 110.dp)
             val detail = s.detail
             AnimatedContent(
-                targetState = if (detail != null) "detail" else s.let { nav.tab.name + nav.more.name },
+                targetState = if (detail != null) "detail" else if (s.today.kind != null) "today" else s.let { nav.tab.name + nav.more.name },
                 transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen",
                 modifier = Modifier.fillMaxSize().statusBarsPadding(),
             ) { key ->
                 if (key == "detail" && detail != null) {
                     AppDetailScreen(detail, actions, pad)
+                } else if (key == "today") {
+                    TodayScreen(s.today, actions, pad)
                 } else when (nav.tab) {
                     Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, contentPadding = pad)
                     Tab.APPS -> AppsScreen(s.apps, s.sort, s.showSystem, actions, pad)
@@ -112,6 +116,7 @@ fun TrackerMapUi(s: Screens, actions: UiActions, nav: Nav) {
             }
             BottomBar(nav, s.alerts.size, Modifier.align(Alignment.BottomCenter)) { t ->
                 if (s.detail != null) actions.closeApp()
+                if (s.today.kind != null) actions.closeToday()
                 if (t == Tab.MORE && nav.tab == Tab.MORE) nav.more = MorePage.MENU
                 nav.tab = t
             }

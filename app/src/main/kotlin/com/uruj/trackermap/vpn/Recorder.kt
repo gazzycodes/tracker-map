@@ -84,8 +84,9 @@ class Recorder(
             connections = flows.size,
             trackers = flows.count { it.isTracker },
             blocked = flows.count { it.blocked },
-            companies = flows.map { it.owner }.toSet(),
-            countries = flows.mapNotNull { it.countryCode }.toSet(),
+            // As when counting live: a blocked connection never reached the company or country.
+            companies = flows.filter { !it.blocked }.map { it.owner }.toSet(),
+            countries = flows.filter { !it.blocked }.mapNotNull { it.countryCode }.toSet(),
             apps = flows.mapNotNull { it.packageName }.toSet(),
             bytes = flows.sumOf { it.bytes },
             mobileBytes = flows.filter { it.net.isMobile }.sumOf { it.bytes },

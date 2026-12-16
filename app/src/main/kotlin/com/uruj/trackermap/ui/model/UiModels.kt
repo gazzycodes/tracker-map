@@ -291,6 +291,33 @@ data class Screens(
     /** Alerts the person ignored, newest first, to look at again or bring back. */
     val dismissed: List<AlertUi> = emptyList(),
     val search: SearchState = SearchState(),
+    /** The list a Pulse number opens; kind is null while none is open. */
+    val today: TodayListState = TodayListState(),
+)
+
+/** What a number on Pulse counts. */
+enum class TodayKind(val title: String) { CONNECTIONS("Connections today"), TRACKERS("To trackers today"), COMPANIES("Companies today"), COUNTRIES("Countries today") }
+
+/** The list behind one Pulse number: today's connections, tracker connections, companies or countries. */
+data class TodayListState(
+    val kind: TodayKind? = null,
+    val loading: Boolean = false,
+    /** One line above the list, such as "1,599 connections to 212 places". */
+    val headline: String = "",
+    val rows: List<TodayRow> = emptyList(),
+    /** Rows left out to keep the list quick; the headline still counts them. */
+    val more: Int = 0,
+)
+
+/** One line in a [TodayListState]: a place, a company or a country, and the app to open when tapped. */
+data class TodayRow(
+    val key: String,
+    val title: String,
+    val detail: String,
+    val extra: String? = null,
+    val pkg: String? = null,
+    val isTracker: Boolean = false,
+    val blocked: Boolean = false,
 )
 
 /** Results for a search across apps, companies and servers seen in the history. */

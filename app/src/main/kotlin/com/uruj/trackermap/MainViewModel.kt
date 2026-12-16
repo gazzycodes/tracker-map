@@ -39,6 +39,7 @@ import com.uruj.trackermap.ui.model.ReceiptState
 import com.uruj.trackermap.ui.model.ScanState
 import com.uruj.trackermap.ui.model.SettingsState
 import com.uruj.trackermap.ui.model.SystemScreen
+import com.uruj.trackermap.ui.model.TodayKind
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.model.VersionUi
 import com.uruj.trackermap.vpn.TrackerVpnService
@@ -118,6 +119,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     val dismissed: StateFlow<List<AlertUi>> = _dismissed.asStateFlow()
     private val _search = MutableStateFlow(com.uruj.trackermap.ui.model.SearchState())
     val search: StateFlow<com.uruj.trackermap.ui.model.SearchState> = _search.asStateFlow()
+    private val _today = MutableStateFlow(com.uruj.trackermap.ui.model.TodayListState())
+    val today: StateFlow<com.uruj.trackermap.ui.model.TodayListState> = _today.asStateFlow()
     private var searchJob: kotlinx.coroutines.Job? = null
 
     private var receiptDay = 0 // 0 = today, -1 = yesterday ...
@@ -232,6 +235,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             FirstContactUi(graph.catalog.label(c.pkg), c.domain, c.owner, country?.flag ?: "🌐", Format.minutesAgo(now, c.atMs), c.tracker)
         }
         _detail.value?.let { loadDetail(it.pkg) }
+        _today.value.kind?.let { loadToday(it) }
     }
 
     /** Background system parts with no icon in the launcher. Preinstalled apps you open (Photos, Chrome) are not. */
@@ -645,6 +649,84 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         if (r.tooOld > 0) parts += "${r.tooOld} older than $days days were left out."
         if (r.damaged > 0) parts += "${r.damaged} damaged lines were skipped."
         return parts.joinToString(" ")
+    }
+
+    override fun openToday(kind: com.uruj.trackermap.ui.model.TodayKind) {
+        _today.value = com.uruj.trackermap.ui.model.TodayListState(kind, loading = true)
+        io { loadToday(kind) }
+    }
+
+    override fun closeToday() { _today.value = com.uruj.trackermap.ui.model.TodayListState() }
+
+    /** Builds the list behind a Pulse number from today's saved connections, the same ones the numbers count. */
+    private fun loadToday(kind: com.uruj.trackermap.ui.model.TodayKind) {
+        val now = System.currentTimeMillis()
+        val flows = db.flows(graph.analyzer.dayStart(now))
+        val countries = graph.intelOrEmpty.countries
+        fun app(pkg: String?) = pkg?.let { graph.catalog.label(it) } ?: "Unknown app"
+        fun n(x: Int) = "%,d".format(x)
+        fun place(cc: String?) = cc?.let { countries[it] }?.let { "${it.flag} ${it.name}" } ?: if (cc != null) "🌐 $cc" else "🌐 Unknown place"
+        fun apps(pkgs: Collection<String?>, top: Int = 3): String {
+            val byCount = pkgs.filterNotNull().groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { app(it.key) }
+            return byCount.take(top).joinToString(", ") + if (byCount.size > top) " and ${byCount.size - top} more" else ""
+        }
+        val cap = 300
+        fun show(st: com.uruj.trackermap.ui.model.TodayListState) { if (_today.value.kind == kind) _today.value = st }
+        val rows: List<com.uruj.trackermap.ui.model.TodayRow>
+        val headline: String
+        when (kind) {
+            TodayKind.CONNECTIONS, TodayKind.TRACKERS -> {
+                val fs = if (kind == TodayKind.TRACKERS) flows.filter { it.isTracker } else flows
+                // One line per app and place, newest first, so 1,500 connections stay readable.
+                val groups = fs.groupBy { it.packageName to it.label }.values.sortedByDescending { g -> g.maxOf { it.startMs } }
+                headline = "${n(fs.size)} ${if (kind == TodayKind.TRACKERS) "tracker connections" else "connections"} to ${n(groups.size)} places from ${n(fs.mapNotNull { it.packageName }.distinct().size)} apps"
+                rows = groups.take(cap).map { g ->
+                    val f = g.first()
+                    val allBlocked = g.all { it.blocked }
+                    com.uruj.trackermap.ui.model.TodayRow(
+                        key = "${f.packageName}|${f.label}", title = f.label,
+                        detail = "${app(f.packageName)} · ${f.owner.ifBlank { "unknown owner" }} · ${place(f.countryCode)}",
+                        extra = "${g.size}× · ${Format.bytes(g.sumOf { it.bytes })} · last ${Format.minutesAgo(now, g.maxOf { it.startMs })}" +
+                            (if (allBlocked) " · blocked" else if (g.any { it.blocked }) " · some blocked" else "") +
+                            (f.category?.let { " · $it" } ?: ""),
+                        pkg = f.packageName, isTracker = g.any { it.isTracker }, blocked = allBlocked,
+                    )
+                }
+                show(com.uruj.trackermap.ui.model.TodayListState(kind, false, headline, rows, (groups.size - cap).coerceAtLeast(0)))
+            }
+            TodayKind.COMPANIES -> {
+                // Blocked connections never reached the company, so they don't count here, as on Pulse.
+                val groups = flows.filter { !it.blocked }.groupBy { it.owner }.entries.sortedByDescending { it.value.size }
+                headline = "${n(groups.size)} companies got data today"
+                rows = groups.take(cap).map { (owner, g) ->
+                    val top = g.mapNotNull { it.packageName }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                    val flags = g.mapNotNull { it.countryCode }.distinct().joinToString(" ") { cc -> countries[cc]?.flag ?: cc }
+                    com.uruj.trackermap.ui.model.TodayRow(
+                        key = "co|$owner", title = owner.ifBlank { "Unknown owner" },
+                        detail = "${n(g.size)} connections · ${Format.bytes(g.sumOf { it.bytes })}" + (if (flags.isNotEmpty()) " · $flags" else ""),
+                        extra = "From ${apps(g.map { it.packageName })}",
+                        pkg = top, isTracker = g.any { it.isTracker },
+                    )
+                }
+                show(com.uruj.trackermap.ui.model.TodayListState(kind, false, headline, rows, (groups.size - cap).coerceAtLeast(0)))
+            }
+            TodayKind.COUNTRIES -> {
+                val groups = flows.filter { !it.blocked }.groupBy { it.countryCode }.entries
+                    .sortedWith(compareBy<Map.Entry<String?, List<com.uruj.trackermap.core.model.Flow>>> { it.key == null }.thenByDescending { it.value.size })
+                headline = "Data went to ${n(groups.count { it.key != null })} countries today"
+                rows = groups.take(cap).map { (cc, g) ->
+                    val owners = g.groupingBy { it.owner }.eachCount().entries.sortedByDescending { it.value }.map { it.key.ifBlank { "unknown owner" } }
+                    val top = g.mapNotNull { it.packageName }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                    com.uruj.trackermap.ui.model.TodayRow(
+                        key = "cc|${cc ?: "-"}", title = place(cc),
+                        detail = "${n(g.size)} connections · ${Format.bytes(g.sumOf { it.bytes })} · ${n(g.count { it.isTracker })} to trackers",
+                        extra = "To ${owners.take(3).joinToString(", ")}${if (owners.size > 3) " and ${owners.size - 3} more" else ""} · from ${apps(g.map { it.packageName })}",
+                        pkg = top, isTracker = false,
+                    )
+                }
+                show(com.uruj.trackermap.ui.model.TodayListState(kind, false, headline, rows, 0))
+            }
+        }
     }
 
     override fun search(query: String) {

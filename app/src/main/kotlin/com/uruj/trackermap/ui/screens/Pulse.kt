@@ -56,6 +56,7 @@ import com.uruj.trackermap.ui.model.LiveEvent
 import com.uruj.trackermap.ui.model.PulseState
 import com.uruj.trackermap.ui.model.SystemScreen
 import com.uruj.trackermap.ui.model.Tone
+import com.uruj.trackermap.ui.model.TodayKind
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.theme.Palette
 import com.uruj.trackermap.ui.theme.Type
@@ -74,7 +75,7 @@ fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, con
                 if (!s.vpnOn) OffOverlay(s, actions)
             }
         }
-        item { StatsCard(s) }
+        item { StatsCard(s, actions) }
         if (s.privateDnsWarning) item { PrivateDnsHint(actions) }
         if (s.topAlerts.isNotEmpty()) {
             item { SectionLabel("Needs a look") }
@@ -139,7 +140,7 @@ private fun OffOverlay(s: PulseState, actions: UiActions) {
 }
 
 @Composable
-private fun StatsCard(s: PulseState) {
+private fun StatsCard(s: PulseState, actions: UiActions) {
     GlassCard(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
@@ -152,8 +153,15 @@ private fun StatsCard(s: PulseState) {
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row { Stat(s.connections.toLong(), "connections", Modifier.weight(1f)); Stat(s.trackers.toLong(), "to trackers", Modifier.weight(1f), Palette.Amber) }
-                Row { Stat(s.companies.toLong(), "companies", Modifier.weight(1f)); Stat(s.countries.toLong(), "countries", Modifier.weight(1f)) }
+                // Each number opens today's list behind it.
+                Row {
+                    StatTile(s.connections.toLong(), "connections", TodayKind.CONNECTIONS, actions, Modifier.weight(1f))
+                    StatTile(s.trackers.toLong(), "to trackers", TodayKind.TRACKERS, actions, Modifier.weight(1f), Palette.Amber)
+                }
+                Row {
+                    StatTile(s.companies.toLong(), "companies", TodayKind.COMPANIES, actions, Modifier.weight(1f))
+                    StatTile(s.countries.toLong(), "countries", TodayKind.COUNTRIES, actions, Modifier.weight(1f))
+                }
             }
         }
         Spacer(Modifier.size(12.dp))
@@ -165,6 +173,23 @@ private fun StatsCard(s: PulseState) {
             Spacer(Modifier.weight(1f))
             Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
         }
+    }
+}
+
+/** A Pulse number that opens its list: a press shows on the tile and the phone gives a small tick. */
+@Composable
+private fun StatTile(value: Long, label: String, kind: TodayKind, actions: UiActions, modifier: Modifier, color: androidx.compose.ui.graphics.Color = Palette.Text) {
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(
+        modifier.clip(RoundedCornerShape(10.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Show the list") {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                actions.openToday(kind)
+            }
+            .semantics { contentDescription = "$value $label today. Opens the list." }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+    ) {
+        Stat(value, "$label ›", color = color)
     }
 }
 

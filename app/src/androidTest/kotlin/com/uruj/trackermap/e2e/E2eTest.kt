@@ -859,6 +859,65 @@ class E2eTest {
         }
     }
 
+    @Test fun t32_pulseNumbersOpenTheirLists() {
+        // The four numbers on Pulse each open today's list behind them, and back returns to Pulse.
+        H.ensureOn()
+        val since = System.currentTimeMillis()
+        traffic(listOf(google, facebook), dns = listOf("app-measurement.com"))
+        waitForFlows(since, "test connections saved") { it.isNotEmpty() }
+        H.launch(); tab("Pulse")
+        val tiles = listOf(
+            Triple("connections ›", "Connections today", "connections to"),
+            Triple("to trackers ›", "To trackers today", "tracker connections to"),
+            Triple("companies ›", "Companies today", "companies got data today"),
+            Triple("countries ›", "Countries today", "countries today"),
+        )
+        for ((tile, title, headline) in tiles) {
+            tap(tile)
+            find(title, 10_000, scroll = false)
+            find(headline, 15_000)
+            H.device.pressBack()
+            find(tile, 10_000)
+        }
+        // A row opens the app that made the connection, and back goes to the list, then to Pulse.
+        tap("connections ›")
+        find("Connections today", 10_000, scroll = false)
+        tap("graph.facebook.com", 15_000)
+        find("Who it talks to", 10_000)
+        H.device.pressBack()
+        find("Connections today", 10_000, scroll = false)
+        H.device.pressBack()
+        find("connections ›", 10_000)
+    }
+
+    @Test fun t33_historyComesBackFromExportCsv() {
+        // Import takes the file that Export CSV makes: rows come back once, and a second import adds nothing.
+        val db = graph.db
+        val now = System.currentTimeMillis()
+        val t = now - 3_600_000L
+        val csv = com.uruj.trackermap.core.util.HistoryCsv.HEADER + "\n" +
+            "$t,\"Test app\",\"$TT\",\"restore-test.example\",192.0.2.7,443,\"Example, Inc\",US,false,,100,200,true,WIFI,false\n" +
+            "not-a-time,\"broken\n"
+        val cols = com.uruj.trackermap.core.util.HistoryCsv.columns(csv.lineSequence().first())!!
+        val intel = kotlinx.coroutines.runBlocking { graph.intel() }
+        fun restore() = csv.reader().buffered().use { r ->
+            r.readLine()
+            com.uruj.trackermap.data.HistoryRestore.restore(r, cols, db, intel, H.ctx.packageManager, now - 7 * 86_400_000L, now)
+        }
+        val first = restore()
+        assertEquals("rows added", 1, first.added)
+        assertEquals("damaged lines", 1, first.damaged)
+        val back = db.flows(t, t + 1).filter { it.host == "restore-test.example" }
+        assertEquals(1, back.size)
+        assertEquals(TT, back[0].packageName)
+        assertEquals("Example, Inc", back[0].owner)
+        assertEquals(300L, back[0].bytes)
+        val again = restore()
+        assertEquals("a second import added rows twice", 0, again.added)
+        assertEquals(1, again.skipped)
+        assertEquals(1, db.flows(t, t + 1).count { it.host == "restore-test.example" })
+    }
+
     @Test fun t99_leaveMonitoringOn() {
         // The workflow then kills the app, reboots the phone and checks monitoring comes back.
         H.ensureOn()

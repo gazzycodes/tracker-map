@@ -58,6 +58,9 @@ interface UiActions {
     fun search(query: String) {}
     /** Share the week's summary as text. */
     fun shareWeek() {}
+    /** Open the list behind one of the numbers on Pulse. */
+    fun openToday(kind: TodayKind) {}
+    fun closeToday() {}
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }

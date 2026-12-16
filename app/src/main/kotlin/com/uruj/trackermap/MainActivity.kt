@@ -64,9 +64,10 @@ class MainActivity : ComponentActivity() {
             val setupDone by model.setupDone.collectAsStateWithLifecycle()
             val dismissed by model.dismissed.collectAsStateWithLifecycle()
             val search by model.search.collectAsStateWithLifecycle()
+            val today by model.today.collectAsStateWithLifecycle()
             val screens = Screens(
                 onboarded, pulse, apps, sort, showSystem, detail, night, alerts, contacts, scan, receipt, settings,
-                setupDone = setupDone, dismissed = dismissed, search = search,
+                setupDone = setupDone, dismissed = dismissed, search = search, today = today,
             )
 
             LaunchedEffect(model) {
@@ -85,7 +86,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(setupDone) { if (setupDone) askForNotifications() }
             LaunchedEffect(model) { pendingApp?.let { model.openApp(it); pendingApp = null } }
 
-            BackHandler(enabled = nav.canGoBack(detail != null)) { nav.back(model, detail != null) }
+            BackHandler(enabled = nav.canGoBack(detail != null, today.kind != null)) { nav.back(model, detail != null, today.kind != null) }
             val iconFor = remember { { pkg: String -> icon(pkg) } }
             CompositionLocalProvider(LocalAppIcon provides iconFor) {
                 TrackerMapUi(screens, model, nav)
