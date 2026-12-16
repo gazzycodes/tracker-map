@@ -14,23 +14,6 @@ stays in a database on the phone.
 More screenshots are in [docs/screenshots](docs/screenshots). They are drawn from the real app screens
 with made-up data, so they can trail the newest build a little.
 
-## Screens
-
-<p>
-<img src="docs/screenshots/pulse.png" width="200" alt="Pulse: live globe and today's totals">
-<img src="docs/screenshots/apps.png" width="200" alt="Apps: each app's trackers and data">
-<img src="docs/screenshots/app-detail.png" width="200" alt="One app's companies, countries and blocks">
-<img src="docs/screenshots/night.png" width="200" alt="Night: what ran while you slept">
-</p>
-<p>
-<img src="docs/screenshots/alerts.png" width="200" alt="Alerts: new trackers and odd activity">
-<img src="docs/screenshots/settings.png" width="200" alt="Settings: data plan for any SIM">
-<img src="docs/screenshots/setup.png" width="200" alt="First-run setup">
-<img src="docs/screenshots/share-card.png" width="200" alt="Daily share card">
-</p>
-
-Pictures from the test emulator with made-up data.
-
 ## Install
 
 Android 10 or newer.
