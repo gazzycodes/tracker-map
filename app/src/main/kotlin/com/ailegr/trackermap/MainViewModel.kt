@@ -446,7 +446,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 "Countries and networks: ip-location-db (public domain). Map: Natural Earth.",
             batteryExempt = power?.isIgnoringBatteryOptimizations(app.packageName) ?: true,
             alwaysOn = com.ailegr.trackermap.vpn.TrackerVpnService.alwaysOn(),
-            lastStop = com.ailegr.trackermap.work.Recovery.summary(app),
+            lastStop = com.ailegr.trackermap.work.ExitReasons.record(app).let { com.ailegr.trackermap.work.Recovery.summary(app) },
             makerName = if (makerSteps.isEmpty()) "" else maker.label,
             makerSteps = makerSteps.map { st ->
                 com.ailegr.trackermap.ui.model.MakerStepUi(st.title, st.how, st.openers.isNotEmpty() || st.fallback != PhoneMakers.Fallback.NONE)
