@@ -607,18 +607,25 @@ class E2eTest {
 
     /** Taps the Block or Unblock at the end of a company's row on the app's page. */
     private fun tapCompanyButton(company: String, label: String) {
-        for (attempt in 1..10) {
+        val near = (30 * H.ctx.resources.displayMetrics.density).toInt() // half a row: never the button of the row above or below
+        for (attempt in 1..12) {
             try {
                 val y = find(company, 10_000, scroll = true).visibleBounds.centerY()
-                val btn = H.device.findObjects(By.text(label)).minByOrNull { Math.abs(it.visibleBounds.centerY() - y) }
-                    ?: throw AssertionError("no $label next to $company")
-                val b = btn.visibleBounds
-                assertTrue("the nearest $label is not on $company's row", Math.abs(b.centerY() - y) < 120)
+                val b = H.device.findObjects(By.text(label)).map { it.visibleBounds }.minByOrNull { Math.abs(it.centerY() - y) }
+                // The list may still be moving, or the numbers in it changing the order: tap only when the row was in the
+                // same place before and after its button was read.
+                Thread.sleep(300)
+                val still = find(company, 10_000, scroll = false).visibleBounds.centerY() == y
+                if (b == null || !still || Math.abs(b.centerY() - y) > near) {
+                    if (attempt == 12) throw AssertionError("no $label on the row of $company")
+                    if (still) H.nudgeUp()
+                    continue
+                }
                 H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000)
                 // Blocking a company the app also needs asks first.
                 if (label == "Block" && H.device.wait(Until.hasObject(By.text("Block anyway")), 1_500)) tap("Block anyway")
                 return
-            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 12) throw e; Thread.sleep(200) }
         }
     }
 
@@ -666,6 +673,8 @@ class E2eTest {
         openCompanies()
         tapCompanyButton("Meta", "Block")
         waitUntil("Meta blocked for this app", 10_000) { companyRule() }
+        val blocked = graph.db.rules().mapNotNull { r -> (r.target as? Target.Company)?.name?.takeIf { r.forApp == TT } }
+        assertTrue("the button on Meta's row blocked $blocked", blocked.size == 1 && blocked[0].startsWith("Meta"))
         Thread.sleep(1_000)
         var r = traffic(listOf(google, facebook))
         if (google !in r.ok) { Thread.sleep(3_000); r = traffic(listOf(google, facebook)) }

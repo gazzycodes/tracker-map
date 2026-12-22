@@ -83,8 +83,8 @@ object H {
             swipeUp()
             if (device.wait(Until.hasObject(sel), 1_000)) runCatching { settled(sel) }.getOrNull()?.let { return it }
         }
-        // A fling can carry the list past the text: look back up too.
-        if (scroll) repeat(14) {
+        // A fling can carry the list past the text: look back up too, slowly enough to pass nothing by.
+        if (scroll) repeat(26) {
             swipeDown()
             if (device.wait(Until.hasObject(sel), 1_000)) runCatching { settled(sel) }.getOrNull()?.let { return it }
         }
@@ -157,7 +157,7 @@ object H {
 
     fun swipeDown() {
         val w = device.displayWidth; val h = device.displayHeight
-        device.swipe(w / 2, (h * 0.35).toInt(), w / 2, (h * 0.65).toInt(), 20)
+        device.swipe(w / 2, (h * 0.30).toInt(), w / 2, (h * 0.72).toInt(), 60)
     }
 
     fun swipeUp() {
