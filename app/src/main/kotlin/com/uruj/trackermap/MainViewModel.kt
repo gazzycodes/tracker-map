@@ -247,7 +247,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         if (graph.live.snapshot.value.status.let { it != VpnStatus.ON && it != VpnStatus.STARTING })
             graph.live.setTodayWhileOff(com.uruj.trackermap.vpn.Today.of(today, saved))
         val todayFlows = saved.filter { !it.neverUsed }
-        val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, todayFlows)
+        val phone = scoreCache.values.filter { !isSystem(it.packageName) }.takeIf { it.isNotEmpty() }?.let { Scores.phone(it, todayFlows) }
         val ranked = com.uruj.trackermap.core.insight.TopApps.rank(todayFlows)
         val top = ranked.take(TOP_APPS).map { d ->
             com.uruj.trackermap.ui.model.TopAppUi(d.packageName, graph.catalog.label(d.packageName), d.trackers, d.blockedTrackers, d.companies, d.bytes)

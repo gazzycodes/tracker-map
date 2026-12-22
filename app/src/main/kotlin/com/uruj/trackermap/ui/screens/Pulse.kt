@@ -193,7 +193,7 @@ private fun StatsCard(s: PulseState, actions: UiActions) {
                 }
             }
             Spacer(Modifier.width(14.dp))
-            val score = @Composable { Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore)), fontWeight = FontWeight.SemiBold)) }
+            val score = @Composable { s.phoneScore?.let { Text("Score $it", style = Type.Mono.copy(color = Palette.grade(gradeOf(it)), fontWeight = FontWeight.SemiBold)) } }
             val blocked = @Composable { if (s.blocked > 0) Text("${Format.count(s.blocked.toLong())} blocked", style = Type.Mono) }
             Column(Modifier.weight(1f)) {
                 if (LocalRoomy.current) {

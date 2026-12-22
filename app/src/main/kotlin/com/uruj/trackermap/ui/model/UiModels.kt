@@ -91,7 +91,8 @@ data class PulseState(
     val ringBytes: Long = 2_000_000_000,
     /** "today" for a daily pack, "this month" for a monthly plan, "" for unlimited. */
     val periodLabel: String = "today",
-    val phoneScore: Int = 100,
+    /** Null until it has been worked out, or with nothing to work it out from: no score is shown rather than a perfect one. */
+    val phoneScore: Int? = null,
     val homeLat: Double = 22.57,
     val homeLon: Double = 88.36,
     val arcs: List<Arc> = emptyList(),
