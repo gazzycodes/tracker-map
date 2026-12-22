@@ -6,7 +6,8 @@
 #                          Fails if there is no key: it never makes a new one.
 #   key.sh apk FILE.apk    check that a built app is signed with the right key
 #
-# The key is private: never commit it, print it or attach it to anything.
+# The key is the repository secret TRACKER_MAP_SIGNING_KEY: the key file as base64. GitHub never shows a secret
+# again once it is saved. The key is private: never commit it, print it or attach it to anything.
 set -euo pipefail
 
 # SHA-256 of the certificate in every release so far. It is public: anyone can read it from an APK.
@@ -20,7 +21,7 @@ plain() { tr -d ': \r' | tr '[:upper:]' '[:lower:]'; }
 
 case "${1:-}" in
   ready)
-    if [ -n "${TRACKER_MAP_SIGNING_KEY:-}" ]; then # the repository secret: the key file as base64
+    if [ -n "${TRACKER_MAP_SIGNING_KEY:-}" ]; then # from the repository secret
       mkdir -p "$(dirname "$KEY")"
       (umask 077; printf %s "$TRACKER_MAP_SIGNING_KEY" | base64 -di > "$KEY") || fail "The repository secret TRACKER_MAP_SIGNING_KEY can't be read."
       echo "The key comes from the repository secret."
