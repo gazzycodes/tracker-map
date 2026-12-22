@@ -13,8 +13,6 @@ jobs:
   key:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      KEY_IS_SECRET: ${{ secrets.TRACKER_MAP_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -24,13 +22,6 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Fetch the signing key from the cache
-        if: env.KEY_IS_SECRET != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/tracker-map-keys/debug.keystore
-          key: debug-keystore-v2
 
       - name: Get the signing key ready
         env:

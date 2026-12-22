@@ -19,8 +19,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      KEY_IS_SECRET: ${{ secrets.TRACKER_MAP_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -34,14 +32,6 @@ jobs:
       # Every release is signed with the same key, so a new build installs over the old one as an update
       # instead of failing with "App not installed". No key, or another key, stops the build: a new key is
       # never made here (tools/signing/key.sh). The key is the repository secret TRACKER_MAP_SIGNING_KEY.
-      # Until that is set it comes from the Actions cache, which GitHub drops after 7 days without use.
-      - name: Fetch the signing key from the cache
-        if: env.KEY_IS_SECRET != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/tracker-map-keys/debug.keystore
-          key: debug-keystore-v2
-
       - name: Get the signing key ready
         env:
           TRACKER_MAP_SIGNING_KEY: ${{ secrets.TRACKER_MAP_SIGNING_KEY }}

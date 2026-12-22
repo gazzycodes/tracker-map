@@ -20,8 +20,6 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      KEY_IS_SECRET: ${{ secrets.TRACKER_MAP_SIGNING_KEY != '' }}
     permissions:
       contents: write
     steps:
@@ -32,14 +30,7 @@ jobs:
           java-version: 17
       - uses: gradle/actions/setup-gradle@v4
 
-      # The key the releases are signed with. Without it nothing here means anything, so a miss fails the run.
-      - name: Fetch the signing key from the cache
-        if: env.KEY_IS_SECRET != 'true'
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/tracker-map-keys/debug.keystore
-          key: debug-keystore-v2
-
+      # The key the releases are signed with. Without it nothing here means anything, so the run stops.
       - name: Get the signing key ready
         env:
           TRACKER_MAP_SIGNING_KEY: ${{ secrets.TRACKER_MAP_SIGNING_KEY }}
