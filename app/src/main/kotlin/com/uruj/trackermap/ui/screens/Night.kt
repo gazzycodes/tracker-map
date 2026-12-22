@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
@@ -34,6 +35,20 @@ import com.uruj.trackermap.ui.components.AppIcon
 import com.uruj.trackermap.ui.components.EmptyNote
 import com.uruj.trackermap.ui.components.Pill
 import com.uruj.trackermap.ui.components.ToggleRow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import com.uruj.trackermap.ui.components.Buttons
+import com.uruj.trackermap.ui.components.GlassCard
+import com.uruj.trackermap.ui.components.FitText
+import com.uruj.trackermap.ui.components.LocalRoomy
+import com.uruj.trackermap.ui.components.OpenRow
+import com.uruj.trackermap.ui.components.ShowAll
+import com.uruj.trackermap.ui.components.SmallButton
+import com.uruj.trackermap.ui.components.drawIn
 import com.uruj.trackermap.ui.components.SectionLabel
 import com.uruj.trackermap.ui.components.ScreenTitle
 import com.uruj.trackermap.ui.model.NightState
@@ -47,70 +62,101 @@ import kotlin.math.sqrt
 /** What the phone did while you slept: a 24-hour dial and the apps that were busy in the quiet hours. */
 @Composable
 fun NightScreen(n: NightState, actions: UiActions, contentPadding: PaddingValues) {
+    var changing by rememberSaveable { mutableStateOf(false) }
+    var all by rememberSaveable { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { ScreenTitle("Night", n.subtitle) }
+        // Up here, not under the apps: that list gets longer every night.
+        item { NightSettings(n, actions, changing) { changing = it } }
         item {
             Box(Modifier.fillMaxWidth().aspectRatio(1f).padding(12.dp), contentAlignment = Alignment.Center) {
                 Dial(n)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Format.bytes(n.screenOffBytes), style = Type.Number)
-                    Text("with the screen off", style = Type.Label)
+                // Kept inside the inner circle whatever the text size.
+                Column(Modifier.fillMaxWidth(0.36f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FitText(Format.bytes(n.screenOffBytes), Type.Number)
+                    FitText("with the screen off", Type.Label.copy(letterSpacing = 0.5.sp), smallest = 7f)
                 }
             }
         }
         item {
-            Row(Modifier.padding(bottom = 4.dp)) {
-                Legend(Palette.Cyan, "screen on"); Spacer(Modifier.width(16.dp)); Legend(Palette.Magenta, "screen off"); Spacer(Modifier.width(16.dp)); Legend(Palette.Amber.copy(alpha = 0.4f), if (n.fromSleep) "asleep" else "quiet hours")
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Legend(Palette.Cyan, "screen on"); Legend(Palette.Magenta, "screen off"); Legend(Palette.Amber.copy(alpha = 0.7f), if (n.fromSleep) "asleep" else "quiet hours")
             }
         }
         n.note?.let { note -> item { Text(note, style = Type.Mono.copy(color = Palette.Amber), modifier = Modifier.padding(vertical = 6.dp)) } }
         item { SectionLabel(if (n.fromSleep) "Busy while your screen was off" else "Busy in the quiet hours") }
         if (n.apps.isEmpty()) item { EmptyNote(n.emptyText) }
-        items(n.apps, key = { it.pkg }) { a ->
-            Row(Modifier.fillMaxWidth().clickable { actions.openApp(a.pkg) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        items(if (all) n.apps else n.apps.take(FIRST_APPS), key = { it.pkg }) { a ->
+            OpenRow("Open the app", { actions.openApp(a.pkg) }) {
                 AppIcon(a.pkg, a.label, 38.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(a.label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text(a.label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp)
                     Text("${a.timeText} · ${Format.plural(a.connections, "connection")}", style = Type.Mono)
+                    if (!LocalRoomy.current) Row { UpDown(a.up, a.down) { Spacer(Modifier.width(12.dp)) } }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("↑ ${Format.bytes(a.up)}", style = Type.Mono.copy(color = if (a.up > 1_000_000) Palette.Magenta else Palette.Text))
-                    Text("↓ ${Format.bytes(a.down)}", style = Type.Mono)
+                if (LocalRoomy.current) {
+                    Spacer(Modifier.width(8.dp))
+                    Column(horizontalAlignment = Alignment.End) { UpDown(a.up, a.down) }
                 }
             }
         }
-        item { SectionLabel("When is night?") }
-        item { NightSettings(n, actions) }
+        item { ShowAll(n.apps.size, FIRST_APPS, "apps", all) { all = it } }
     }
+}
+
+private const val FIRST_APPS = 6
+
+@Composable
+private fun UpDown(up: Long, down: Long, between: @Composable () -> Unit = {}) {
+    Text("↑ ${Format.bytes(up)}", style = Type.Mono.copy(color = if (up > 1_000_000) Palette.Magenta else Palette.Text))
+    between()
+    Text("↓ ${Format.bytes(down)}", style = Type.Mono)
 }
 
 private val fromChoices = listOf(21, 22, 23, 0, 1, 2)
 private val toChoices = listOf(5, 6, 7, 8, 9, 10)
 
-/** Night follows when the screen was really off; the quiet hours are used when it can't tell, or always if auto is off. */
+/**
+ * How night is set, in one line, with the choices folded behind Change. Night follows when the screen was really off; the
+ * quiet hours are used when it can't tell, or always if that is turned off.
+ */
 @Composable
-private fun NightSettings(n: NightState, actions: UiActions) {
-    Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        ToggleRow(
-            "Follow my sleep",
-            "Uses the longest time your screen was off overnight. Glances at the clock don't count.",
-            n.auto,
-        ) { actions.setNightAuto(it) }
-        Text(
-            if (n.auto) "Quiet hours, used when your screen wasn't off long enough to tell" else "Quiet hours",
-            style = Type.Label, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp),
-        )
-        Text("From", style = Type.Mono, modifier = Modifier.padding(bottom = 4.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (h in fromChoices) { Pill(hour(h), n.fixedFromHour == h) { actions.setQuietHours(h, n.fixedToHour) }; Spacer(Modifier.width(8.dp)) }
+private fun NightSettings(n: NightState, actions: UiActions, open: Boolean, onOpen: (Boolean) -> Unit) {
+    val hours = "${hour(n.fixedFromHour)} to ${hour(n.fixedToHour)}"
+    GlassCard(Modifier.fillMaxWidth().padding(top = 8.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("When is night?", color = Palette.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (n.auto) "When your screen is off for long. If it can't tell, $hours." else "Always $hours", color = Palette.Muted, fontSize = 13.sp, lineHeight = 17.sp)
+            }
+            if (LocalRoomy.current) { Spacer(Modifier.width(10.dp)); ChangeButton(open, onOpen) }
         }
-        Text("To", style = Type.Mono, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState())) {
-            for (h in toChoices) { Pill(hour(h), n.fixedToHour == h) { actions.setQuietHours(n.fixedFromHour, h) }; Spacer(Modifier.width(8.dp)) }
+        if (!LocalRoomy.current) { Spacer(Modifier.size(8.dp)); ChangeButton(open, onOpen) }
+        AnimatedVisibility(open) {
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                ToggleRow(
+                    "Follow my sleep",
+                    "Uses the longest time your screen was off overnight. Glances at the clock don't count.",
+                    n.auto,
+                ) { actions.setNightAuto(it) }
+                Text(
+                    if (n.auto) "Quiet hours, used when your screen wasn't off long enough to tell" else "Quiet hours",
+                    color = Palette.Text, fontSize = 14.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                )
+                Text("From", style = Type.Mono, modifier = Modifier.padding(bottom = 4.dp))
+                Buttons { for (h in fromChoices) Pill(hour(h), n.fixedFromHour == h) { actions.setQuietHours(h, n.fixedToHour) } }
+                Text("To", style = Type.Mono, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                Buttons { for (h in toChoices) Pill(hour(h), n.fixedToHour == h) { actions.setQuietHours(n.fixedFromHour, h) } }
+            }
         }
     }
 }
+
+@Composable
+private fun ChangeButton(open: Boolean, onOpen: (Boolean) -> Unit) =
+    SmallButton(if (open) "Done" else "Change", does = if (open) "Close these settings" else "Change when night is") { onOpen(!open) }
 
 private fun hour(h: Int) = when { h == 0 -> "12 AM"; h < 12 -> "$h AM"; h == 12 -> "12 PM"; else -> "${h - 12} PM" }
 
@@ -125,6 +171,8 @@ private fun Legend(c: androidx.compose.ui.graphics.Color, text: String) {
 @Composable
 private fun Dial(n: NightState) {
     val measurer = rememberTextMeasurer()
+    // The spokes grow out once when the screen opens.
+    val grow = drawIn(Unit)
     Canvas(Modifier.fillMaxSize()) {
         val c = Offset(size.width / 2, size.height / 2)
         val outer = size.minDimension / 2 - 46f
@@ -139,14 +187,14 @@ private fun Dial(n: NightState) {
         )
         val rim = outer + 6f
         drawArc(Palette.Amber.copy(alpha = 0.7f), start, sweep, false, topLeft = Offset(c.x - rim, c.y - rim), size = Size(rim * 2, rim * 2), style = Stroke(5f, cap = StrokeCap.Round))
-        drawCircle(Palette.Edge, inner, c, style = Stroke(1f))
+        drawCircle(Palette.Faint.copy(alpha = 0.6f), inner, c, style = Stroke(1f))
         val max = (n.hours.maxOfOrNull { it.screenOnBytes + it.screenOffBytes } ?: 0L).coerceAtLeast(1L).toFloat()
         for (h in n.hours) {
             val ang = Math.toRadians(-90.0 + h.hour * 15 + 7.5)
             val dir = Offset(cos(ang).toFloat(), sin(ang).toFloat())
             val total = (h.screenOnBytes + h.screenOffBytes).toFloat()
             // Square root so a quiet hour still shows a nub next to a busy one.
-            val len = span * 0.92f * sqrt(total / max)
+            val len = span * 0.92f * sqrt(total / max) * grow
             val offLen = if (total > 0) len * (h.screenOffBytes / total) else 0f
             val a = c + dir * (inner + 4f)
             val mid = a + dir * (len - offLen)

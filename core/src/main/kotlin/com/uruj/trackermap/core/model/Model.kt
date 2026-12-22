@@ -89,6 +89,11 @@ data class Flow(
     val bytes get() = bytesUp + bytesDown
     /** The name we show: the host, or the bare IP when the app hid its name. */
     val label get() = host ?: ip
+    /**
+     * Opened but never said which server it wants or sent a byte: the slower half of an app trying IPv6 and IPv4 at once.
+     * Not counted anywhere. Same test as Db.COUNTED.
+     */
+    val neverUsed get() = host == null && bytesUp == 0L && !blocked
     /** Multicast or broadcast to devices on the local network: no company, no country, never a tracker. */
     val isLocalNetwork get() = category == com.uruj.trackermap.core.intel.LocalNet.CATEGORY
 }

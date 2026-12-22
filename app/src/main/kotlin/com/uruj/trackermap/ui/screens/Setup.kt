@@ -5,7 +5,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +35,8 @@ import com.uruj.trackermap.ui.model.SettingsState
 import com.uruj.trackermap.ui.model.SystemScreen
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.components.Buttons
+import com.uruj.trackermap.ui.components.SmallButton
 
 /**
  * Three short steps after the first screens, so the numbers are right from day one: the SIM,
@@ -53,7 +54,7 @@ fun SetupScreen(s: SettingsState, actions: UiActions) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Setup ${step + 1} of 3", color = Palette.Muted, fontSize = 13.sp)
             Spacer(Modifier.weight(1f))
-            Text("Skip setup", color = Palette.Muted, fontSize = 14.sp, modifier = Modifier.clickable { actions.finishSetup() }.padding(8.dp))
+            SmallButton("Skip setup", Palette.Muted) { actions.finishSetup() }
         }
         AnimatedContent(step, label = "setup", modifier = Modifier.weight(1f)) { p ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -67,7 +68,7 @@ fun SetupScreen(s: SettingsState, actions: UiActions) {
                             KeyValue("Money shown in", s.currency)
                         }
                         Body("Does your plan give you unlimited data on 5G? Some do (Jio and Airtel in India, for example). Data used on 5G is then shown on its own and not counted against your limit.")
-                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Buttons(Modifier.padding(top = 10.dp)) {
                             Pill("Yes, unlimited 5G", s.unlimited5g) {
                                 set { it.copy(unlimited5g = true) }
                                 if (!s.phoneAccess) askPhone.launch(Manifest.permission.READ_PHONE_STATE)
@@ -82,28 +83,28 @@ fun SetupScreen(s: SettingsState, actions: UiActions) {
                     1 -> {
                         Title("Your data plan")
                         Body("So Tracker Map can show what your data costs and warn you before you run out. If you don't know your plan, it just shows how much you use.")
-                        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Buttons(Modifier.padding(top = 14.dp)) {
                             Pill("Per day", s.planKind == PlanKind.PER_DAY) { set { it.copy(planKind = PlanKind.PER_DAY) } }
                             Pill("Per month", s.planKind == PlanKind.PER_MONTH) { set { it.copy(planKind = PlanKind.PER_MONTH) } }
                         }
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Buttons(Modifier.padding(top = 8.dp)) {
                             Pill("Unlimited", s.planKind == PlanKind.UNLIMITED) { set { it.copy(planKind = PlanKind.UNLIMITED) } }
                             Pill("Not sure", false) { set { it.copy(planKind = PlanKind.UNLIMITED) }; step = 2 }
                         }
                         when (s.planKind) {
-                            PlanKind.PER_DAY -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumberField("GB a day", s.planGbPerDay, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerDay = v) } }
-                                NumberField("Days the pack lasts", s.planDays.toDouble(), Modifier.weight(1f), min = 1.0, whole = true) { v -> set { it.copy(planDays = v.toInt()) } }
+                            PlanKind.PER_DAY -> Fields { share ->
+                                NumberField("GB a day", s.planGbPerDay, share(1f), min = 0.1) { v -> set { it.copy(planGbPerDay = v) } }
+                                NumberField("Days the pack lasts", s.planDays.toDouble(), share(1f), min = 1.0, whole = true) { v -> set { it.copy(planDays = v.toInt()) } }
                             }
-                            PlanKind.PER_MONTH -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                NumberField("GB a month", s.planGbPerMonth, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerMonth = v) } }
-                                NumberField("Starts again on day", s.planResetDay.toDouble(), Modifier.weight(1f), min = 1.0, max = 28.0, whole = true) { v -> set { it.copy(planResetDay = v.toInt()) } }
+                            PlanKind.PER_MONTH -> Fields { share ->
+                                NumberField("GB a month", s.planGbPerMonth, share(1f), min = 0.1) { v -> set { it.copy(planGbPerMonth = v) } }
+                                NumberField("Starts again on day", s.planResetDay.toDouble(), share(1f), min = 1.0, max = 28.0, whole = true) { v -> set { it.copy(planResetDay = v.toInt()) } }
                             }
                             PlanKind.UNLIMITED -> Body("No plan warnings. You'll still see how much each app uses.")
                         }
-                        if (s.planKind != PlanKind.UNLIMITED) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            NumberField(if (s.planKind == PlanKind.PER_DAY) "Price of the pack" else "Price a month", s.planRupees, Modifier.weight(2f), min = 0.0) { v -> set { it.copy(planRupees = v) } }
-                            TextSetting("Currency", s.currency, Modifier.weight(1f)) { v -> set { it.copy(currency = v) } }
+                        if (s.planKind != PlanKind.UNLIMITED) Fields { share ->
+                            NumberField(if (s.planKind == PlanKind.PER_DAY) "Price of the pack" else "Price a month", s.planRupees, share(2f), min = 0.0) { v -> set { it.copy(planRupees = v) } }
+                            TextSetting("Currency", s.currency, share(1f)) { v -> set { it.copy(currency = v) } }
                         }
                         Body("You can change this any time in Settings.")
                     }

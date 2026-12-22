@@ -1,14 +1,12 @@
 package com.uruj.trackermap.ui.components
 
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +26,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +43,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import com.uruj.trackermap.core.insight.Format
 import com.uruj.trackermap.ui.theme.Palette
 import com.uruj.trackermap.ui.theme.Type
 
@@ -54,25 +55,34 @@ val LocalAppIcon = staticCompositionLocalOf<(String) -> ImageBitmap?> { { null }
 
 private val cardShape = RoundedCornerShape(22.dp)
 
-/** A frosted-glass panel: faint fill, hairline edge with a light top glint. */
+/**
+ * A panel with a hairline edge. With [onClick] it opens something: its edge is lit and it ends in the arrow. Without, the
+ * edge stays quiet so it doesn't pass for a button.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     accent: Color? = null,
     padding: PaddingValues = PaddingValues(16.dp),
+    does: String? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val edge = Brush.verticalGradient(listOf((accent ?: Palette.Cyan).copy(alpha = 0.35f), Palette.Edge.copy(alpha = 0.08f)))
-    Column(
-        modifier
-            .clip(cardShape)
-            .background(Brush.verticalGradient(listOf(Palette.GlassStrong, Palette.Glass)))
-            .border(1.dp, edge, cardShape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(padding),
-        content = content,
-    )
+    val lit = (accent ?: Palette.Cyan).copy(alpha = if (onClick != null) 0.55f else if (accent != null) 0.35f else 0.14f)
+    val edge = if (Palette.isLight && onClick == null && accent == null) Brush.verticalGradient(listOf(Palette.Edge, Palette.Edge))
+        else Brush.verticalGradient(listOf(lit, if (onClick != null) lit.copy(alpha = 0.25f) else Palette.Edge.copy(alpha = if (Palette.isLight) 1f else 0.08f)))
+    val panel = modifier
+        .then(if (onClick != null) Modifier.tap(does, corner = 22.dp, onClick = onClick) else Modifier)
+        .clip(cardShape)
+        .background(Brush.verticalGradient(listOf(Palette.GlassStrong, Palette.Glass)))
+        .border(1.dp, edge, cardShape)
+        .padding(padding)
+    if (onClick == null) Column(panel, content = content)
+    else Row(panel, verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), content = content)
+        Spacer(Modifier.width(10.dp))
+        Chevron(accent ?: Palette.Cyan)
+    }
 }
 
 @Composable
@@ -82,11 +92,11 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 
 /** A number that eases to its new value, with a small caption under it. */
 @Composable
-fun Stat(value: Long, label: String, modifier: Modifier = Modifier, color: Color = Palette.Text, format: (Long) -> String = { it.toString() }) {
+fun Stat(value: Long, label: String, modifier: Modifier = Modifier, color: Color = Palette.Text, format: (Long) -> String = { Format.count(it) }) {
     val shown by animateFloatAsState(value.toFloat(), tween(280), label = "stat")
     Column(modifier) {
-        Text(format(shown.toLong()), style = Type.Number.copy(color = color, fontSize = 24.sp), maxLines = 1)
-        Text(label, style = Type.Label.copy(letterSpacing = 0.4.sp, fontSize = 11.sp), maxLines = 1)
+        FitText(format(shown.toLong()), Type.Number.copy(color = color, fontSize = 24.sp), smallest = 10f)
+        FitText(label, Type.Label.copy(letterSpacing = 0.4.sp), smallest = 8f)
     }
 }
 
@@ -100,7 +110,7 @@ fun AppIcon(pkg: String?, label: String, size: Dp = 36.dp) {
             Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(Palette.GlassStrong).border(1.dp, Palette.Edge, RoundedCornerShape(size / 4)),
             contentAlignment = Alignment.Center,
         ) {
-            Text(label.take(1).uppercase(), color = Palette.Cyan, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.42f).sp)
+            Text(label.take(1).uppercase(), color = Palette.Cyan, fontWeight = FontWeight.SemiBold, fontSize = (size * 0.42f).fixedSp, lineHeight = (size * 0.5f).fixedSp)
         }
     }
 }
@@ -109,7 +119,7 @@ fun AppIcon(pkg: String?, label: String, size: Dp = 36.dp) {
 fun GradeBadge(grade: String, size: Dp = 30.dp) {
     val c = Palette.grade(grade)
     Box(Modifier.size(size).clip(CircleShape).background(c.copy(alpha = 0.12f)).border(1.dp, c.copy(alpha = 0.6f), CircleShape), contentAlignment = Alignment.Center) {
-        Text(grade, color = c, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.45f).sp, style = Type.Mono)
+        Text(grade, color = c, fontWeight = FontWeight.Bold, fontSize = (size * 0.45f).fixedSp, lineHeight = (size * 0.55f).fixedSp, style = Type.Mono)
     }
 }
 
@@ -140,7 +150,9 @@ fun Sparkline(values: List<Long>, modifier: Modifier = Modifier, color: Color = 
 @Composable
 fun ToggleRow(title: String, subtitle: String? = null, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!checked) }.padding(vertical = 10.dp),
+        // The whole row is the switch, and a screen reader hears it once, as one.
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .toggleable(checked, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -149,57 +161,55 @@ fun ToggleRow(title: String, subtitle: String? = null, checked: Boolean, enabled
         }
         Spacer(Modifier.width(12.dp))
         Switch(
-            checked = checked, onCheckedChange = onChange, enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = Palette.Cyan, checkedThumbColor = Palette.Void, uncheckedTrackColor = Palette.Glass),
+            checked = checked, onCheckedChange = null, enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = Palette.Cyan, checkedThumbColor = Palette.OnAccent, uncheckedTrackColor = Palette.Glass,
+                uncheckedThumbColor = Palette.Muted, uncheckedBorderColor = Palette.Muted,
+            ),
         )
     }
 }
 
-/** Small pill used for sort choices and quick picks. */
+/** One of a set of choices; the picked one is filled. */
 @Composable
 fun Pill(text: String, selected: Boolean, color: Color = Palette.Cyan, onClick: () -> Unit) {
+    val fill by androidx.compose.animation.animateColorAsState(if (selected) color.copy(alpha = 0.20f) else Palette.Glass, tween(160), label = "pill")
     Box(
-        Modifier.clip(RoundedCornerShape(50))
-            .background(if (selected) color.copy(alpha = 0.16f) else Palette.Glass)
-            .border(1.dp, if (selected) color.copy(alpha = 0.7f) else Palette.Edge, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
+        Modifier.tap(null, corner = 50.dp, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .background(fill)
+            .border(if (selected) 1.5.dp else 1.dp, if (selected) color else Palette.Muted.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .defaultMinSize(minHeight = 38.dp).padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (selected) color else Palette.Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(text, color = if (selected) color else Palette.Text.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
-/** A flat action button with a coloured outline. */
+/** The main kind of button: a coloured outline, or filled for the one step a screen is about. */
 @Composable
 fun ActionButton(text: String, color: Color = Palette.Cyan, filled: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    // A light tick under the finger and a small press-in, so every button answers the touch.
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by press.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(if (pressed) 0.96f else 1f, label = "press")
     Box(
-        modifier.graphicsLayer { scaleX = scale; scaleY = scale }
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (filled) color else color.copy(alpha = if (pressed) 0.22f else 0.10f))
-            .border(1.dp, color.copy(alpha = if (filled) 1f else 0.5f), RoundedCornerShape(14.dp))
-            .clickable(interactionSource = press, indication = androidx.compose.foundation.LocalIndication.current, role = androidx.compose.ui.semantics.Role.Button) {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.tap(null, corner = 14.dp, onClick = onClick)
+            .background(if (filled) color else color.copy(alpha = 0.12f))
+            .border(1.dp, color.copy(alpha = if (filled) 1f else 0.55f), RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 44.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text, color = if (filled) Palette.Void else color, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+        Text(text, color = if (filled) Palette.OnAccent else words(color), fontWeight = FontWeight.SemiBold, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
+
+/** The words on a button: a grey button is a quieter choice, not one that is switched off, so its words stay bright. */
+internal fun words(c: Color): Color = if (c == Palette.Muted) Palette.Text else c
 
 @Composable
 fun KeyValue(key: String, value: String, valueColor: Color = Palette.Text) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        // The value is measured first and keeps its full width; a long label wraps instead of cutting the number short.
-        Text(key, color = Palette.Muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        Text(value, color = valueColor, style = Type.Mono.copy(fontSize = 13.sp, color = valueColor), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    // A value that doesn't fit beside its name goes under it, so neither is ever cut or squeezed.
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(key, color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(end = 12.dp))
+        Text(value, style = Type.Mono.copy(fontSize = 13.sp, lineHeight = 18.sp, color = valueColor))
     }
 }
 
@@ -226,7 +236,7 @@ fun Ring(fraction: Float, modifier: Modifier = Modifier, color: Color = Palette.
         val w = width.toPx()
         val r = size.minDimension / 2 - w
         val c = Offset(size.width / 2, size.height / 2)
-        drawCircle(Palette.Glass, r, c, style = Stroke(w))
+        drawCircle(Palette.Faint.copy(alpha = 0.45f), r, c, style = Stroke(w))
         val over = fraction > 1f
         val sweep = 360f * f
         val brush = Brush.sweepGradient(listOf(color.copy(alpha = 0.3f), if (over) Palette.Magenta else color, color.copy(alpha = 0.3f)), c)

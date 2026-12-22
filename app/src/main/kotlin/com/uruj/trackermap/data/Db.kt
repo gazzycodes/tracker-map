@@ -19,6 +19,11 @@ import com.uruj.trackermap.core.model.Severity
 import com.uruj.trackermap.core.rules.Rule
 import com.uruj.trackermap.core.rules.Target
 import com.uruj.trackermap.core.rules.When
+import com.uruj.trackermap.core.insight.HistoryTotals
+import com.uruj.trackermap.core.insight.Totals
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Everything is stored on the phone in one SQLite file, using the framework API (no extra libraries).
@@ -64,11 +69,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         db.execSQL("CREATE TABLE budgets(pkg TEXT PRIMARY KEY, limit_bytes INTEGER)")
         db.execSQL("CREATE TABLE quarantine(pkg TEXT PRIMARY KEY, since INTEGER)")
         createDeviceEvents(db)
+        createTotals(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createDeviceEvents(db)
         if (oldVersion < 3) relabelLocalNetwork(db)
+        if (oldVersion < 4) createTotals(db)
     }
 
     /**
@@ -86,6 +93,16 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
             )
             db.execSQL("DELETE FROM contacts WHERE domain = ?", arrayOf(ip))
         }
+    }
+
+    /**
+     * What removed connections added up to, so week, year and all-time totals outlive them (see HistoryTotals).
+     * An upgrade needs no copying: the connections still stored are their own record until [prune] moves them here.
+     *  daily: one row per local day.  seen: each company and country reached, with the last day it was.
+     */
+    private fun createTotals(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS daily(day TEXT PRIMARY KEY, connections INTEGER, trackers INTEGER, blocked INTEGER, bytes INTEGER, mobile INTEGER)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS seen(kind TEXT, value TEXT, last_day TEXT, PRIMARY KEY(kind, value))")
     }
 
     private fun createDeviceEvents(db: SQLiteDatabase) {
@@ -206,11 +223,132 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         return out
     }
 
-    /** Keep [days] days of connection history (the free tier keeps 7). */
-    fun prune(olderThanMs: Long) {
-        writableDatabase.delete("flows", "start < ?", arrayOf(olderThanMs.toString()))
+    /**
+     * Removes connections older than [olderThanMs]. What they add up to goes into the permanent daily rows in the same
+     * transaction, so a crash or a kill halfway can neither lose a connection from the totals nor count it twice.
+     */
+    fun prune(olderThanMs: Long, zone: ZoneId = ZoneId.systemDefault()) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val old = HistoryTotals.byDay(quarterTotals(0, olderThanMs), zone)
+            if (old.isNotEmpty()) {
+                val kept = keptTotals()
+                for ((d, t) in old) putKept(d, (kept[d] ?: Totals()) + t)
+                keepSeen(db, olderThanMs, zone)
+            }
+            db.delete("flows", "start < ?", arrayOf(olderThanMs.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        historyChanged()
         writableDatabase.delete("alerts", "at < ? AND dismissed = 1", arrayOf(olderThanMs.toString()))
         writableDatabase.delete("device_events", "at < ?", arrayOf(olderThanMs.toString()))
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Totals per day, beyond the connections still stored
+
+    /** Goes up whenever stored history changes other than by new connections coming in: totals worked out earlier are out of date. */
+    val historyVersion = AtomicInteger()
+    private fun historyChanged() { historyVersion.incrementAndGet() }
+
+    /** Sums of the stored connections that started in a time range, per quarter hour. Counts what Pulse counts. */
+    fun quarterTotals(fromMs: Long, toMs: Long): Map<Long, Totals> = readableDatabase.rawQuery(
+        """SELECT start / ${HistoryTotals.QUARTER_MS} AS q, COUNT(*), SUM(tracker), SUM(blocked), SUM(up + down),
+           SUM(CASE WHEN net IN ${netsIn(NetType.entries.filter { it.isMobile })} THEN up + down ELSE 0 END)
+           FROM flows WHERE start >= ? AND start < ? AND $COUNTED GROUP BY q""",
+        arrayOf(fromMs.toString(), toMs.toString()),
+    ).use { c -> c.list { it.getLong(0) to Totals(it.getLong(1), it.getLong(2), it.getLong(3), it.getLong(4), it.getLong(5)) }.toMap() }
+
+    /** What connections that are no longer stored added up to, per day. */
+    fun keptTotals(): Map<LocalDate, Totals> = readableDatabase.query("daily", null, null, null, null, null, null).use { c ->
+        c.list { r ->
+            runCatching { LocalDate.parse(r.str("day")) }.getOrNull()?.let {
+                it to Totals(r.long("connections"), r.long("trackers"), r.long("blocked"), r.long("bytes"), r.long("mobile"))
+            }
+        }.filterNotNull().toMap()
+    }
+
+    private fun putKept(day: LocalDate, t: Totals) {
+        if (t == Totals()) { writableDatabase.delete("daily", "day = ?", arrayOf(day.toString())); return }
+        writableDatabase.insertWithOnConflict("daily", null, ContentValues().apply {
+            put("day", day.toString()); put("connections", t.connections); put("trackers", t.trackers); put("blocked", t.blocked)
+            put("bytes", t.bytes); put("mobile", t.mobileBytes)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Remembers the companies and countries of connections about to be removed, with the last day each was reached. */
+    private fun keepSeen(db: SQLiteDatabase, olderThanMs: Long, zone: ZoneId) {
+        for ((kind, column) in SEEN_COLUMNS) {
+            val rows = db.rawQuery(
+                "SELECT $column, MAX(start) FROM flows WHERE start < ? AND ${reached(kind)} GROUP BY $column", arrayOf(olderThanMs.toString()),
+            ).use { c -> c.list { it.getString(0) to HistoryTotals.day(it.getLong(1), zone) } }
+            for ((value, day) in rows) putSeen(kind, value, day)
+        }
+    }
+
+    private fun putSeen(kind: String, value: String, day: LocalDate) {
+        // Days are written year first, so comparing the text compares the dates.
+        writableDatabase.execSQL("INSERT OR IGNORE INTO seen(kind, value, last_day) VALUES(?, ?, ?)", arrayOf(kind, value, day.toString()))
+        writableDatabase.execSQL("UPDATE seen SET last_day = ? WHERE kind = ? AND value = ? AND last_day < ?", arrayOf(day.toString(), kind, value, day.toString()))
+    }
+
+    /** How many different companies ([SEEN_COMPANY]) or countries ([SEEN_COUNTRY]) were reached since [from], each counted once. */
+    fun distinctSince(kind: String, from: LocalDate, zone: ZoneId): Int {
+        val column = SEEN_COLUMNS.getValue(kind)
+        val fromMs = from.atStartOfDay(zone).toInstant().toEpochMilli()
+        return readableDatabase.rawQuery(
+            """SELECT COUNT(*) FROM (SELECT $column AS v FROM flows WHERE start >= ? AND ${reached(kind)}
+               UNION SELECT value AS v FROM seen WHERE kind = ? AND last_day >= ?)""",
+            arrayOf(fromMs.toString(), kind, from.toString()),
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    /** Every company or country reached, with the last day: for a backup file. */
+    fun allSeen(kind: String, zone: ZoneId): Map<String, LocalDate> {
+        val out = HashMap<String, LocalDate>()
+        readableDatabase.rawQuery("SELECT value, last_day FROM seen WHERE kind = ?", arrayOf(kind)).use { c ->
+            while (c.moveToNext()) runCatching { LocalDate.parse(c.getString(1)) }.getOrNull()?.let { out[c.getString(0)] = it }
+        }
+        val column = SEEN_COLUMNS.getValue(kind)
+        readableDatabase.rawQuery("SELECT $column, MAX(start) FROM flows WHERE ${reached(kind)} GROUP BY $column", null).use { c ->
+            while (c.moveToNext()) { val d = HistoryTotals.day(c.getLong(1), zone); out.merge(c.getString(0), d) { a, b -> maxOf(a, b) } }
+        }
+        return out
+    }
+
+    /** Runs [importRows] and then takes what it put back out of the permanent rows, so a restored day isn't counted twice. */
+    fun <T> importingHistory(zone: ZoneId, importRows: () -> T): T {
+        val r = inTransaction {
+            val kept = keptTotals()
+            if (kept.isEmpty()) return@inTransaction importRows()
+            val before = HistoryTotals.merge(kept, HistoryTotals.byDay(quarterTotals(0, Long.MAX_VALUE), zone))
+            importRows().also {
+                val stored = HistoryTotals.byDay(quarterTotals(0, Long.MAX_VALUE), zone)
+                for (d in kept.keys) putKept(d, HistoryTotals.keptAfterImport(before.getValue(d), stored[d] ?: Totals()))
+            }
+        }
+        historyChanged()
+        return r
+    }
+
+    /** Takes in the daily totals of a backup file. Reading the same file again, or one from this phone, changes nothing. */
+    fun mergeTotals(days: Map<LocalDate, Totals>, seen: Map<String, Map<String, LocalDate>>, zone: ZoneId) {
+        inTransaction {
+            val kept = keptTotals()
+            val stored = HistoryTotals.byDay(quarterTotals(0, Long.MAX_VALUE), zone)
+            for ((d, t) in days) putKept(d, HistoryTotals.keptAfterBackup(kept[d] ?: Totals(), stored[d] ?: Totals(), t))
+            for ((kind, values) in seen) if (kind in SEEN_COLUMNS) for ((v, d) in values) putSeen(kind, v, d)
+        }
+        historyChanged()
+    }
+
+    private inline fun <T> inTransaction(block: () -> T): T {
+        val db = writableDatabase
+        db.beginTransaction()
+        try { return block().also { db.setTransactionSuccessful() } } finally { db.endTransaction() }
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -299,6 +437,7 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
             }
             lastId = rows.last().first
         }
+        historyChanged()
         val contacts = db.query("contacts", arrayOf("pkg", "domain"), null, null, null, null, null).use { c ->
             c.list { it.getString(0) to it.getString(1) }
         }
@@ -477,10 +616,12 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         else writableDatabase.delete("quarantine", "pkg = ?", arrayOf(pkg))
     }
 
-    /** Deletes all connection history and alerts. Rules and settings stay. */
+    /** Deletes all connection history, its totals and alerts. Rules and settings stay. */
     fun clearHistory() {
         val db = writableDatabase
         db.delete("flows", null, null); db.delete("alerts", null, null); db.delete("contacts", null, null); db.delete("grants", null, null)
+        db.delete("daily", null, null); db.delete("seen", null, null)
+        historyChanged()
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -493,7 +634,22 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     )
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
+        const val SEEN_COMPANY = "company"
+        const val SEEN_COUNTRY = "country"
+        private val SEEN_COLUMNS = mapOf(SEEN_COMPANY to "owner", SEEN_COUNTRY to "cc")
+
+        /**
+         * The connections Pulse counts. Left out are ones that never gave a name or sent a byte: the slower half of an
+         * app trying IPv6 and IPv4 at once, which it drops without using. Same test as Flow.neverUsed.
+         */
+        const val COUNTED = "NOT (host IS NULL AND up = 0 AND blocked = 0)"
+
+        /** Connections that got through to a company or country, as Pulse counts those: not blocked, not the local network. */
+        private fun reached(kind: String) =
+            if (kind == SEEN_COMPANY) "$COUNTED AND blocked = 0 AND owner IS NOT NULL AND IFNULL(category, '') <> '${com.uruj.trackermap.core.intel.LocalNet.CATEGORY}'"
+            else "$COUNTED AND blocked = 0 AND cc IS NOT NULL"
+
         fun flowKey(start: Long, ip: String?, port: Int, pkg: String?) = "$start|${ip.orEmpty()}|$port|${pkg.orEmpty()}"
     }
 }

@@ -12,6 +12,9 @@ object Format {
         else -> String.format(Locale.US, "%.2f GB", b / 1_000_000_000.0)
     }
 
+    /** 1,234,567: grouped in thousands, in full. */
+    fun count(n: Long): String = String.format(Locale.US, "%,d", n)
+
     /**
      * Money in the person's currency symbol. ₹ uses Indian grouping (₹1,23,456); others group in
      * thousands (£1,234). Decimals only below 10.

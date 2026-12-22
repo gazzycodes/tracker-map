@@ -61,7 +61,8 @@ class Recorder(
     private val active = HashMap<Long, Active>()
     private var today = Today()
     private var lastFlushMs = 0L
-    private val zone: ZoneId = ZoneId.systemDefault()
+    /** Asked each time, so days follow the phone when it travels to another time zone. */
+    private val zone: ZoneId get() = ZoneId.systemDefault()
     private var dnsIds = -1L
 
     // --- FlowObserver (engine thread): enqueue only -------------------------------------------
@@ -78,29 +79,15 @@ class Recorder(
     /** Loads today's totals so the counters continue after a restart. */
     fun restoreToday(nowMs: Long) {
         val start = dayStart(nowMs)
-        val flows = graph.db.flows(start)
-        today = Today(
-            dayStartMs = start,
-            connections = flows.size,
-            trackers = flows.count { it.isTracker },
-            blocked = flows.count { it.blocked },
-            // As when counting live: a blocked connection never reached the company or country.
-            companies = flows.filter { !it.blocked && !it.isLocalNetwork }.map { it.owner }.toSet(),
-            countries = flows.filter { !it.blocked }.mapNotNull { it.countryCode }.toSet(),
-            apps = flows.mapNotNull { it.packageName }.toSet(),
-            bytes = flows.sumOf { it.bytes },
-            mobileBytes = flows.filter { it.net.isMobile }.sumOf { it.bytes },
-            mobile5gBytes = flows.filter { it.net == NetType.MOBILE_5G }.sumOf { it.bytes },
-            roamingBytes = flows.filter { it.net == NetType.MOBILE_ROAMING }.sumOf { it.bytes },
-            hotspotWifiBytes = flows.filter { it.net == NetType.WIFI_METERED }.sumOf { it.bytes },
-        )
+        today = Today.of(start, graph.db.flows(start))
     }
 
     // --- Flush (background thread) ----------------------------------------------------------
 
     fun flush(nowMs: Long) {
         val intel = graph.intelOrEmpty
-        if (dayStart(nowMs) != today.dayStartMs) today = Today(dayStartMs = dayStart(nowMs))
+        // At midnight the saved connections of the new day are next to none; after a time zone change they can be many.
+        if (dayStart(nowMs) != today.dayStartMs) runCatching { restoreToday(nowMs) }.onFailure { today = Today(dayStartMs = dayStart(nowMs)) }
         var upTick = 0L
         var downTick = 0L
         val dnsBlocked = ArrayList<Active>()
@@ -158,7 +145,7 @@ class Recorder(
                         graph.db.addContact(f.packageName!!, f.host?.let(Domains::registrable) ?: f.ip, f.startMs, f.owner, f.countryCode, f.isTracker)
                     }.getOrDefault(false)
                 }
-                val raced = f.host == null && a.up == 0L && !a.blocked
+                val raced = f.neverUsed
                 if (!a.announced && raced && a.ended) a.announced = true // never said anything: not worth a line
                 if (!a.announced && !raced) {
                     a.announced = true

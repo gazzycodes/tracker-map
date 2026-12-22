@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import com.uruj.trackermap.ui.components.LocalRoomy
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -37,14 +38,47 @@ import com.uruj.trackermap.ui.model.SettingsState
 import com.uruj.trackermap.ui.model.SystemScreen
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.components.Buttons
+import com.uruj.trackermap.ui.components.Dot
+import com.uruj.trackermap.ui.components.SmallButton
+import com.uruj.trackermap.ui.components.tap
+import com.uruj.trackermap.ui.theme.Look
+import com.uruj.trackermap.ui.theme.colorsFor
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import com.uruj.trackermap.ui.theme.Type
 
 @Composable
 fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, contentPadding: PaddingValues) {
     var confirmClear by remember { mutableStateOf(false) }
     fun set(f: (SettingsState) -> SettingsState) = actions.updateSettings(f)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = contentPadding) {
         item { BackRow("Settings", onBack) }
+        // Straight to a section, since the page is long. Each section is two items: its name and its card.
+        item {
+            Buttons(Modifier.padding(top = 14.dp)) {
+                SECTIONS.forEachIndexed { i, name -> SmallButton(name, does = "Go to $name") { scope.launch { list.animateScrollToItem(2 + i * 2) } } }
+            }
+        }
+
+        item { SectionLabel("Look") }
+        item {
+            GlassCard(Modifier.fillMaxWidth()) {
+                for (l in Look.entries) LookRow(l, s.look == l) { set { it.copy(look = l) } }
+            }
+        }
 
         item { SectionLabel("Your mobile plan") }
         item {
@@ -62,13 +96,13 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     Pill("Unlimited", s.planKind == PlanKind.UNLIMITED) { set { it.copy(planKind = PlanKind.UNLIMITED) } }
                 }
                 when (s.planKind) {
-                    PlanKind.PER_DAY -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("GB a day", s.planGbPerDay, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerDay = v) } }
-                        NumberField("Days the pack lasts", s.planDays.toDouble(), Modifier.weight(1f), min = 1.0, whole = true) { v -> set { it.copy(planDays = v.toInt()) } }
+                    PlanKind.PER_DAY -> Fields { share ->
+                        NumberField("GB a day", s.planGbPerDay, share(1f), min = 0.1) { v -> set { it.copy(planGbPerDay = v) } }
+                        NumberField("Days the pack lasts", s.planDays.toDouble(), share(1f), min = 1.0, whole = true) { v -> set { it.copy(planDays = v.toInt()) } }
                     }
-                    PlanKind.PER_MONTH -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField("GB a month", s.planGbPerMonth, Modifier.weight(1f), min = 0.1) { v -> set { it.copy(planGbPerMonth = v) } }
-                        NumberField("Starts again on day", s.planResetDay.toDouble(), Modifier.weight(1f), min = 1.0, max = 28.0, whole = true) { v -> set { it.copy(planResetDay = v.toInt()) } }
+                    PlanKind.PER_MONTH -> Fields { share ->
+                        NumberField("GB a month", s.planGbPerMonth, share(1f), min = 0.1) { v -> set { it.copy(planGbPerMonth = v) } }
+                        NumberField("Starts again on day", s.planResetDay.toDouble(), share(1f), min = 1.0, max = 28.0, whole = true) { v -> set { it.copy(planResetDay = v.toInt()) } }
                     }
                     PlanKind.UNLIMITED -> Text(
                         "Tracker Map shows how much you use, with no plan warnings. Limits you set for single apps still work.",
@@ -76,9 +110,9 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     )
                 }
                 if (s.planKind != PlanKind.UNLIMITED) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        NumberField(if (s.planKind == PlanKind.PER_DAY) "Price of the pack" else "Price a month", s.planRupees, Modifier.weight(2f), min = 0.0) { v -> set { it.copy(planRupees = v) } }
-                        TextSetting("Currency", s.currency, Modifier.weight(1f)) { v -> set { it.copy(currency = v) } }
+                    Fields { share ->
+                        NumberField(if (s.planKind == PlanKind.PER_DAY) "Price of the pack" else "Price a month", s.planRupees, share(2f), min = 0.0) { v -> set { it.copy(planRupees = v) } }
+                        TextSetting("Currency", s.currency, share(1f)) { v -> set { it.copy(currency = v) } }
                     }
                     val plan = Plan(s.planRupees, s.planGbPerDay, s.planDays, s.unlimited5g, s.planKind, s.planGbPerMonth, s.planResetDay, s.currency)
                     if (plan.showsCost) KeyValue("So 1 GB costs you", plan.money(plan.pricePerGb), Palette.Amber)
@@ -111,7 +145,7 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     else "Android may stop Tracker Map in the background to save battery, and it then misses what apps do at night.",
                     color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp),
                 )
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Buttons(Modifier.padding(top = 10.dp)) {
                     if (!s.batteryExempt) ActionButton("Allow", filled = true) { actions.requestBatteryExemption() }
                     ActionButton("App settings", Palette.Muted) { actions.openSystemSettings(SystemScreen.APP_DETAILS) }
                 }
@@ -187,7 +221,7 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
                     server, { server = it }, label = { Text("Server address (https)") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Muted),
                 )
                 if (server != s.crowdServer) ActionButton("Save", modifier = Modifier.padding(top = 8.dp)) { set { it.copy(crowdServer = server, crowdOptIn = it.crowdOptIn && server.isNotBlank()) } }
             }
@@ -196,33 +230,68 @@ fun SettingsScreen(s: SettingsState, actions: UiActions, onBack: () -> Unit, con
         item { SectionLabel("Your data") }
         item {
             GlassCard(Modifier.fillMaxWidth()) {
-                KeyValue("History kept", "${s.historyDays} days")
+                KeyValue("Single connections kept", "${s.historyDays} days")
+                Text("Totals for each day are kept for good: see Week, Month, Year and All time on Pulse.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
                 KeyValue("Edition", s.storeLabel + if (s.isPro) " · all features" else "")
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Buttons(Modifier.padding(top = 10.dp)) {
                     ActionButton("Export CSV") { actions.exportCsv() }
                     ActionButton("Share PCAP") { actions.sharePcap() }
                 }
-                Text("Blocks and settings", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
-                Text("Save them to a file to keep a copy or move them to another phone. Import also takes a file from Export CSV and puts that history back.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Blocks, settings and daily totals", color = Palette.Text, fontSize = 14.sp, modifier = Modifier.padding(top = 14.dp))
+                Text("Save them to a file to keep a copy or move them to another phone. The file also names the companies and countries your apps reached. Import also takes a file from Export CSV and puts those connections back.", color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+                Buttons(Modifier.padding(top = 8.dp)) {
                     ActionButton("Export") { actions.exportBackup() }
                     ActionButton("Import") { actions.importBackup() }
                 }
                 ActionButton("Run setup again", Palette.Muted, modifier = Modifier.padding(top = 10.dp)) { actions.restartSetup() }
                 Row(Modifier.padding(top = 10.dp)) {
                     if (!confirmClear) ActionButton("Clear history", Palette.Magenta) { confirmClear = true }
-                    else ActionButton("Tap again to delete all history", Palette.Magenta, filled = true) { confirmClear = false; actions.clearHistory() }
+                    else ActionButton("Tap again to delete history and totals", Palette.Magenta, filled = true) { confirmClear = false; actions.clearHistory() }
                 }
                 Text("Everything stays on this phone unless you share it or turn on community scores.", color = Palette.Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
             }
         }
         item {
-            Text(s.dataNotice, color = Palette.Faint, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 20.dp))
+            Text(s.dataNotice, color = Palette.Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 20.dp))
         }
     }
 }
 
+/** The sections in the order they come, by the short names on the buttons at the top. */
+private val SECTIONS = listOf("Look", "Plan", "Background", "Blocking", "Alerts", "Laptop", "Scores", "Your data")
+
+/** One look to pick, with a small sample of its real colours. */
+@Composable
+private fun LookRow(l: Look, picked: Boolean, onPick: () -> Unit) {
+    val c = colorsFor(l)
+    Row(
+        Modifier.fillMaxWidth().tap("Use the ${l.label} look", role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onPick)
+            .semantics { selected = picked }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(c.void).border(if (picked) 2.dp else 1.dp, if (picked) Palette.Cyan else Palette.Muted.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) { for (x in listOf(c.text, c.cyan, c.amber, c.magenta)) Dot(x, 9.dp) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(l.label, color = Palette.Text, fontSize = 15.sp, fontWeight = if (picked) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
+            Text(l.blurb, color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.RadioButton(picked, onClick = null, colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = Palette.Cyan, unselectedColor = Palette.Muted))
+    }
+}
+
 private fun trim(d: Double) = if (d == d.toInt().toDouble()) d.toInt().toString() else d.toString()
+
+/** Two boxes side by side, or one above the other where their names wouldn't fit. */
+@Composable
+internal fun Fields(content: @Composable (share: @Composable (Float) -> Modifier) -> Unit) {
+    if (LocalRoomy.current) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { content { Modifier.weight(it) } }
+    else Column { content { Modifier.fillMaxWidth() } }
+}
 
 /** A typed number that is saved as soon as it is valid, so any plan anywhere fits. */
 @Composable
@@ -235,10 +304,10 @@ internal fun NumberField(label: String, value: Double, modifier: Modifier, min: 
     val ok = parsed != null && parsed in min..max && (!whole || parsed % 1.0 == 0.0)
     OutlinedTextField(
         text, { t -> text = t; t.replace(',', '.').toDoubleOrNull()?.takeIf { it in min..max && (!whole || it % 1.0 == 0.0) }?.let(onValue) },
-        label = { Text(label, fontSize = 12.sp) }, singleLine = true, isError = !ok,
+        label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, singleLine = true, isError = !ok,
         keyboardOptions = KeyboardOptions(keyboardType = if (whole) KeyboardType.Number else KeyboardType.Decimal),
         modifier = modifier.padding(top = 8.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Muted),
     )
 }
 
@@ -248,9 +317,9 @@ internal fun TextSetting(label: String, value: String, modifier: Modifier, onVal
     androidx.compose.runtime.LaunchedEffect(value) { if (text.trim() != value) text = value }
     OutlinedTextField(
         text, { t -> text = t.take(4); if (text.isNotBlank()) onValue(text.trim()) },
-        label = { Text(label, fontSize = 12.sp) }, singleLine = true,
+        label = { Text(label, fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }, singleLine = true,
         modifier = modifier.padding(top = 8.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Muted),
     )
 }
 

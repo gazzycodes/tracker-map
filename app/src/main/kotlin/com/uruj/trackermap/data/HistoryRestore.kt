@@ -24,6 +24,16 @@ object HistoryRestore {
         pm: PackageManager,
         keepFromMs: Long,
         nowMs: Long,
+    ): Result = db.importingHistory(java.time.ZoneId.systemDefault()) { read(reader, cols, db, intel, pm, keepFromMs, nowMs) }
+
+    private fun read(
+        reader: BufferedReader,
+        cols: Map<String, Int>,
+        db: Db,
+        intel: Intel,
+        pm: PackageManager,
+        keepFromMs: Long,
+        nowMs: Long,
     ): Result {
         val rows = ArrayList<HistoryCsv.Row>()
         var damaged = 0

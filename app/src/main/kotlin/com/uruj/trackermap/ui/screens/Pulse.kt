@@ -1,10 +1,22 @@
 package com.uruj.trackermap.ui.screens
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
+import com.uruj.trackermap.core.insight.Period
+import com.uruj.trackermap.ui.components.Buttons
+import com.uruj.trackermap.ui.components.Chevron
+import com.uruj.trackermap.ui.components.FitText
+import com.uruj.trackermap.ui.components.OpenRow
+import com.uruj.trackermap.ui.components.Segments
+import com.uruj.trackermap.ui.components.SmallButton
+import com.uruj.trackermap.ui.components.tap
+import com.uruj.trackermap.ui.model.HistoryUi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -49,6 +61,8 @@ import com.uruj.trackermap.ui.components.AppIcon
 import com.uruj.trackermap.ui.components.Dot
 import com.uruj.trackermap.ui.components.GlassCard
 import com.uruj.trackermap.ui.components.Globe
+import com.uruj.trackermap.ui.components.LocalRoomy
+import androidx.compose.ui.platform.LocalDensity
 import com.uruj.trackermap.ui.components.Ring
 import com.uruj.trackermap.ui.components.SectionLabel
 import com.uruj.trackermap.ui.components.Stat
@@ -67,16 +81,19 @@ import java.util.Locale
 
 /** Home: the globe, today's numbers, the three alerts that matter, and the live feed. */
 @Composable
-fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, onOpenApps: () -> Unit = {}, contentPadding: PaddingValues) {
+fun PulseScreen(s: PulseState, actions: UiActions, onOpenAlerts: () -> Unit, onOpenApps: () -> Unit = {}, contentPadding: PaddingValues, history: HistoryUi = HistoryUi()) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = contentPadding) {
         item { PulseHeader(s, actions) }
         item {
             Box(Modifier.fillMaxWidth().aspectRatio(1.05f), contentAlignment = Alignment.Center) {
-                Globe(s.landLat, s.landLon, s.arcs, s.homeLat, s.homeLon, Modifier.fillMaxSize().alpha(if (s.vpnOn) 1f else 0.55f))
+                Globe(s.landLat, s.landLon, s.arcs, s.homeLat, s.homeLon, Modifier.fillMaxSize().alpha(if (s.vpnOn) 1f else 0.55f), live = s.vpnOn, hint = s.vpnOn)
                 if (!s.vpnOn) OffOverlay(s, actions)
             }
         }
-        item { StatsCard(s, actions) }
+        item {
+            Segments(Period.entries, history.period, { it.label }, Modifier.padding(top = 10.dp, bottom = 10.dp), does = "Show these numbers") { actions.setPeriod(it) }
+        }
+        item { if (history.period == Period.TODAY) StatsCard(s, actions) else HistoryCard(history) }
         if (s.privateDnsWarning) item { PrivateDnsHint(actions) }
         if (s.topAlerts.isNotEmpty()) {
             item { SectionLabel("Needs a look") }
@@ -123,11 +140,16 @@ private fun PulseHeader(s: PulseState, actions: UiActions) {
 private fun PowerSwitch(on: Boolean, starting: Boolean, onToggle: () -> Unit) {
     val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     val onClick = { haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onToggle() }
-    val glow = rememberInfiniteTransition(label = "pw").animateFloat(0.35f, 0.9f, infiniteRepeatable(tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "g")
-    val color by animateColorAsState(if (on) Palette.Cyan else if (starting) Palette.Amber else Palette.Grey, label = "c")
+    val color by animateColorAsState(if (on) Palette.Cyan else if (starting) Palette.Amber else Palette.Muted, label = "c")
+    // One ring spreads out when monitoring turns on; after that the button is still.
+    val ring = remember { Animatable(1f) }
+    var was by remember { mutableStateOf(on) }
+    LaunchedEffect(on) { if (on && !was) { ring.snapTo(0f); ring.animateTo(1f, tween(700)) }; was = on }
     Box(
-        Modifier.size(52.dp).clip(RoundedCornerShape(50)).background(color.copy(alpha = if (on) 0.15f * glow.value + 0.05f else 0.08f))
-            .border(1.5.dp, color.copy(alpha = if (on) glow.value else 0.6f), RoundedCornerShape(50))
+        Modifier.size(52.dp)
+            .drawBehind { if (ring.value < 1f) drawCircle(color.copy(alpha = 0.6f * (1 - ring.value)), size.minDimension / 2 * (1f + 0.45f * ring.value), style = Stroke(2.dp.toPx())) }
+            .clip(RoundedCornerShape(50)).background(color.copy(alpha = if (on) 0.18f else 0.10f))
+            .border(1.5.dp, color.copy(alpha = if (on) 0.9f else 0.7f), RoundedCornerShape(50))
             .clickable(onClickLabel = if (on) "Turn monitoring off" else "Turn monitoring on", role = androidx.compose.ui.semantics.Role.Switch, onClick = onClick)
             // Screen readers (and the automated tests) need a name for a button that is only a drawing.
             .named(if (on) "Monitoring on" else "Monitoring off"),
@@ -150,7 +172,7 @@ private fun Modifier.named(label: String) =
 @Composable
 private fun OffOverlay(s: PulseState, actions: UiActions) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(if (s.starting) "Starting…" else "See who your apps talk to", color = Palette.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (s.starting) "Starting…" else "See who your apps talk to", color = Palette.Text, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.size(12.dp))
         if (!s.starting) ActionButton("Turn on monitoring", filled = true) { actions.toggleVpn(true) }
         s.vpnProblem?.let { Text(it, color = Palette.Amber, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp, start = 24.dp, end = 24.dp)) }
@@ -159,55 +181,54 @@ private fun OffOverlay(s: PulseState, actions: UiActions) {
 
 @Composable
 private fun StatsCard(s: PulseState, actions: UiActions) {
-    GlassCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(96.dp), contentAlignment = Alignment.Center) {
+    GlassCard(Modifier.fillMaxWidth(), padding = PaddingValues(12.dp)) {
+        Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
                 // An unlimited plan has nothing to fill against, so the ring stays empty and only shows usage.
                 Ring(if (s.ringBytes > 0) s.periodBytes.toFloat() / s.ringBytes else 0f, Modifier.fillMaxSize(), width = 7.dp)
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(Format.bytes(if (s.ringBytes > 0) s.periodBytes else s.mobileBytes), style = Type.NumberSmall.copy(fontSize = 14.sp))
-                    s.mobileCost?.let { Text(it, style = Type.Mono.copy(color = Palette.Amber, fontSize = 12.sp)) }
+                Column(Modifier.padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FitText(Format.bytes(if (s.ringBytes > 0) s.periodBytes else s.mobileBytes), Type.NumberSmall.copy(fontSize = 14.sp), smallest = 8f)
+                    s.mobileCost?.let { FitText(it, Type.Mono.copy(color = Palette.Amber, fontSize = 12.sp), smallest = 8f) }
                 }
             }
-            Spacer(Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                // Each number opens today's list behind it.
-                Row {
-                    StatTile(s.connections.toLong(), "connections", TodayKind.CONNECTIONS, actions, Modifier.weight(1f))
-                    StatTile(s.trackers.toLong(), "to trackers", TodayKind.TRACKERS, actions, Modifier.weight(1f), Palette.Amber)
-                }
-                Row {
-                    StatTile(s.companies.toLong(), "companies", TodayKind.COMPANIES, actions, Modifier.weight(1f))
-                    StatTile(s.countries.toLong(), "countries", TodayKind.COUNTRIES, actions, Modifier.weight(1f))
-                }
+            Spacer(Modifier.width(14.dp))
+            val score = @Composable { Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore)), fontWeight = FontWeight.SemiBold)) }
+            val blocked = @Composable { if (s.blocked > 0) Text("${Format.count(s.blocked.toLong())} blocked", style = Type.Mono) }
+            Column(Modifier.weight(1f)) {
+                if (LocalRoomy.current) {
+                    Text(dataLine(s), style = Type.Mono.copy(lineHeight = 17.sp))
+                    Spacer(Modifier.size(8.dp))
+                    Row { blocked(); Spacer(Modifier.weight(1f)); score() }
+                } else { score(); Spacer(Modifier.size(4.dp)); blocked() }
             }
         }
-        Spacer(Modifier.size(12.dp))
-        // The data line gets the full width; blocked and score sit on their own line so nothing is squeezed on narrow phones.
-        Text(dataLine(s), style = Type.Mono)
-        Spacer(Modifier.size(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (s.blocked > 0) Text("${s.blocked} blocked", style = Type.Mono.copy(color = Palette.Grey))
-            Spacer(Modifier.weight(1f))
-            Text("Score ${s.phoneScore}", style = Type.Mono.copy(color = Palette.grade(gradeOf(s.phoneScore))))
+        if (!LocalRoomy.current) Text(dataLine(s), style = Type.Mono.copy(lineHeight = 17.sp), modifier = Modifier.padding(4.dp))
+        Spacer(Modifier.size(10.dp))
+        // Each number opens today's list behind it.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(s.connections.toLong(), "connections", TodayKind.CONNECTIONS, actions, Modifier.weight(1f))
+            StatTile(s.trackers.toLong(), "to trackers", TodayKind.TRACKERS, actions, Modifier.weight(1f), Palette.Amber)
+        }
+        Spacer(Modifier.size(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(s.companies.toLong(), "companies", TodayKind.COMPANIES, actions, Modifier.weight(1f))
+            StatTile(s.countries.toLong(), "countries", TodayKind.COUNTRIES, actions, Modifier.weight(1f))
         }
     }
 }
 
-/** A Pulse number that opens its list: a press shows on the tile and the phone gives a small tick. */
+/** A Pulse number that opens its list. */
 @Composable
 private fun StatTile(value: Long, label: String, kind: TodayKind, actions: UiActions, modifier: Modifier, color: androidx.compose.ui.graphics.Color = Palette.Text) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    Box(
-        modifier.clip(RoundedCornerShape(10.dp))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Show the list") {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                actions.openToday(kind)
-            }
+    Row(
+        modifier.tap("Show the list") { actions.openToday(kind) }
+            .background(Palette.Cyan.copy(alpha = 0.07f)).border(1.dp, Palette.Cyan.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
             .semantics { contentDescription = "$value $label today. Opens the list." }
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Stat(value, "$label ›", color = color)
+        Stat(value, label, Modifier.weight(1f), color)
+        Chevron()
     }
 }
 
@@ -242,7 +263,7 @@ private fun PrivateDnsHint(actions: UiActions) {
             color = Palette.Muted, fontSize = 13.sp, lineHeight = 18.sp,
         )
         Spacer(Modifier.size(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Buttons {
             ActionButton("Got it") { actions.hidePrivateDnsNote() }
             ActionButton("DNS settings") { actions.openSystemSettings(SystemScreen.PRIVATE_DNS) }
         }
@@ -252,12 +273,12 @@ private fun PrivateDnsHint(actions: UiActions) {
 @Composable
 private fun AlertMini(a: AlertUi, onOpen: () -> Unit) {
     val c = Palette.severity(a.severity)
-    GlassCard(Modifier.fillMaxWidth(), accent = c, padding = PaddingValues(14.dp), onClick = onOpen) {
+    GlassCard(Modifier.fillMaxWidth(), accent = c, padding = PaddingValues(14.dp), does = "Open Alerts", onClick = onOpen) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(a.pkg, a.appLabel ?: "!", 32.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(a.title, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(a.title, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (LocalRoomy.current) 3 else 6, overflow = TextOverflow.Ellipsis)
                 Text(a.whenText, style = Type.Mono.copy(color = c))
             }
         }
@@ -268,31 +289,21 @@ private fun AlertMini(a: AlertUi, onOpen: () -> Unit) {
 private fun TopAppsHeader(s: PulseState, onOpenApps: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         SectionLabel("Top apps today", Modifier.weight(1f))
-        Text(
-            "See all ›",
-            style = Type.Mono.copy(color = Palette.Cyan),
-            modifier = Modifier.padding(top = 12.dp).clip(RoundedCornerShape(8.dp))
-                .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open the Apps tab") { onOpenApps() }
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-        )
+        SmallButton("See all", modifier = Modifier.padding(top = 12.dp, bottom = 4.dp), opens = true, does = "Open the Apps tab") { onOpenApps() }
     }
 }
 
 /** An app's day in one row: who it is, what it reached, and a tap opens the app's page. */
 @Composable
 private fun TopAppRow(a: com.uruj.trackermap.ui.model.TopAppUi, actions: UiActions) {
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val roomy = LocalRoomy.current
     val detail = buildString {
         append(Format.plural(a.companies, "company", "companies"))
         append(" · ").append(Format.bytes(a.bytes))
         if (a.blockedTrackers > 0) append(" · ").append(a.blockedTrackers).append(" blocked")
     }
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = "Open the app") {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
-                actions.openApp(a.pkg)
-            }
+        Modifier.fillMaxWidth().tap("Open the app") { actions.openApp(a.pkg) }
             .semantics { contentDescription = "${a.label}: ${a.trackers} connections to trackers today, $detail. Opens the app." }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -300,14 +311,17 @@ private fun TopAppRow(a: com.uruj.trackermap.ui.model.TopAppUi, actions: UiActio
         AppIcon(a.pkg, a.label, 32.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(a.label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(detail, color = Palette.Muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(a.label, color = Palette.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (!roomy) Text("${a.trackers} to trackers", style = Type.Mono.copy(color = if (a.trackers > 0) Palette.Amber else Palette.Muted))
+            Text(detail, color = Palette.Muted, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End) {
+        if (roomy) Spacer(Modifier.width(10.dp))
+        if (roomy) Column(horizontalAlignment = Alignment.End) {
             Text("${a.trackers}", style = Type.NumberSmall.copy(fontSize = 18.sp, color = if (a.trackers > 0) Palette.Amber else Palette.Muted))
             Text("to trackers", style = Type.Mono.copy(fontSize = 10.sp))
         }
+        Spacer(Modifier.width(8.dp))
+        Chevron()
     }
 }
 
@@ -317,20 +331,20 @@ private val time12 = object : ThreadLocal<SimpleDateFormat>() { override fun ini
 @Composable
 private fun FeedRow(e: LiveEvent, use24h: Boolean, actions: UiActions) {
     val c = Palette.tone(e.tone)
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = e.pkg != null) { e.pkg?.let(actions::openApp) }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text((if (use24h) time24 else time12).get()!!.format(Date(e.atMs)), style = Type.Mono.copy(fontSize = 11.sp), modifier = Modifier.width(if (use24h) 62.dp else 76.dp))
+    OpenRow("Open the app", e.pkg?.let { p -> { actions.openApp(p) } }, vertical = 6.dp) {
+        val time = (if (use24h) time24 else time12).get()!!.format(Date(e.atMs))
+        val roomy = LocalRoomy.current
+        if (roomy) Text(time, style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1, softWrap = false, modifier = Modifier.width(with(LocalDensity.current) { (if (use24h) 62 else 76).sp.toDp() }))
         Dot(c, 6.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                "${e.appLabel} → ${e.destination}", color = if (e.tone == Tone.BLOCKED) Palette.Grey else Palette.Text, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis, textDecoration = if (e.blocked) TextDecoration.LineThrough else null,
+                "${e.appLabel} → ${e.destination}", color = if (e.tone == Tone.BLOCKED) Palette.Grey else Palette.Text, fontSize = 14.sp, lineHeight = 18.sp,
+                maxLines = if (roomy) 1 else 3, overflow = TextOverflow.Ellipsis, textDecoration = if (e.blocked) TextDecoration.LineThrough else null,
             )
-            Text("${e.flag} " + listOf(e.owner, e.countryName).filter { it.isNotBlank() }.joinToString(" · "), color = c.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${e.flag} " + listOf(e.owner, e.countryName).filter { it.isNotBlank() }.joinToString(" · "), color = c, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!roomy) Text(listOfNotNull(time, Format.bytes(e.upBytes + e.downBytes).takeIf { e.upBytes + e.downBytes > 0 }).joinToString(" · "), style = Type.Mono.copy(fontSize = 11.sp))
         }
-        if (e.upBytes + e.downBytes > 0) Text(Format.bytes(e.upBytes + e.downBytes), style = Type.Mono.copy(fontSize = 11.sp))
+        if (roomy && e.upBytes + e.downBytes > 0) Text(Format.bytes(e.upBytes + e.downBytes), style = Type.Mono.copy(fontSize = 11.sp))
     }
 }

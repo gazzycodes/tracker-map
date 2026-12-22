@@ -61,6 +61,8 @@ interface UiActions {
     /** Open the list behind one of the numbers on Pulse. */
     fun openToday(kind: TodayKind) {}
     fun closeToday() {}
+    /** Pulse's numbers for today, a week, a month, a year or everything so far. */
+    fun setPeriod(period: com.uruj.trackermap.core.insight.Period) {}
 }
 
 enum class SystemScreen { APP_DETAILS, PRIVATE_DNS, VPN, USAGE_ACCESS, NOTIFICATIONS, UNINSTALL }

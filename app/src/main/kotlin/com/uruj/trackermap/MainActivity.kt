@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -15,9 +16,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,6 +29,9 @@ import com.uruj.trackermap.ui.Nav
 import com.uruj.trackermap.ui.Tab
 import com.uruj.trackermap.ui.TrackerMapUi
 import com.uruj.trackermap.ui.components.LocalAppIcon
+import com.uruj.trackermap.ui.components.LocalMotion
+import com.uruj.trackermap.ui.theme.Look
+import com.uruj.trackermap.ui.theme.Palette
 import com.uruj.trackermap.ui.model.Screens
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,8 +49,9 @@ class MainActivity : ComponentActivity() {
     private val openBackup = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm?.readBackup(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before anything is drawn, so the app never opens in one look and jumps to another.
+        applyLook(lookOf(TrackerMapApp.graph.settings.now.look))
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
         handle(intent)
         resumeMonitoring()
         setContent {
@@ -65,9 +73,12 @@ class MainActivity : ComponentActivity() {
             val dismissed by model.dismissed.collectAsStateWithLifecycle()
             val search by model.search.collectAsStateWithLifecycle()
             val today by model.today.collectAsStateWithLifecycle()
+            val history by model.history.collectAsStateWithLifecycle()
+            val look = settings.look
+            LaunchedEffect(look) { if (look == lookOf(TrackerMapApp.graph.settings.now.look)) applyLook(look) }
             val screens = Screens(
                 onboarded, pulse, apps, sort, showSystem, detail, night, alerts, contacts, scan, receipt, settings,
-                setupDone = setupDone, dismissed = dismissed, search = search, today = today,
+                setupDone = setupDone, dismissed = dismissed, search = search, today = today, history = history,
             )
 
             LaunchedEffect(model) {
@@ -88,14 +99,48 @@ class MainActivity : ComponentActivity() {
 
             BackHandler(enabled = nav.canGoBack(detail != null, today.kind != null)) { nav.back(model, detail != null, today.kind != null) }
             val iconFor = remember { { pkg: String -> icon(pkg) } }
-            CompositionLocalProvider(LocalAppIcon provides iconFor) {
+            CompositionLocalProvider(LocalAppIcon provides iconFor, LocalMotion provides motion) {
                 TrackerMapUi(screens, model, nav)
             }
         }
     }
 
+    private fun lookOf(name: String) = Look.entries.firstOrNull { it.name == name } ?: Look.DARK
+
+    /** Colours, and the clock and battery icons at the top, which must be dark on a light page. */
+    private fun applyLook(look: Look) {
+        Palette.use(look)
+        val clear = android.graphics.Color.TRANSPARENT
+        val style = if (Palette.isLight) SystemBarStyle.light(clear, clear) else SystemBarStyle.dark(clear)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Palette.Void.toArgb()))
+    }
+
+    /** False when animations are removed in Android's settings or battery saver is on: then only a touch moves anything. */
+    private var motion by mutableStateOf(true)
+    private val saverChanged = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) = readMotion() }
+    private fun readMotion() {
+        val scale = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        val saver = (getSystemService(POWER_SERVICE) as android.os.PowerManager).isPowerSaveMode
+        motion = scale > 0f && !saver
+    }
+
+    override fun onStart() {
+        super.onStart()
+        readMotion()
+        registerReceiver(saverChanged, android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+        vm?.screenShown(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { unregisterReceiver(saverChanged) }
+        vm?.screenShown(false)
+    }
+
     override fun onResume() {
         super.onResume()
+        readMotion()
         // Coming back from Android's battery or notification screens: show what changed.
         vm?.screenResumed()
     }

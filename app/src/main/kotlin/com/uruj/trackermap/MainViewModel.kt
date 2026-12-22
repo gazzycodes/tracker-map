@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import com.uruj.trackermap.core.insight.AppScore
 import com.uruj.trackermap.core.insight.Format
 import com.uruj.trackermap.core.insight.Coverage
+import com.uruj.trackermap.core.insight.HistoryTotals
+import com.uruj.trackermap.core.insight.Period
 import com.uruj.trackermap.core.insight.Sleep
 import com.uruj.trackermap.core.insight.Scores
 import com.uruj.trackermap.core.insight.UpdateDiff
@@ -42,6 +44,7 @@ import com.uruj.trackermap.ui.model.SystemScreen
 import com.uruj.trackermap.ui.model.TodayKind
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.model.VersionUi
+import com.uruj.trackermap.ui.theme.Look
 import com.uruj.trackermap.vpn.TrackerVpnService
 import com.uruj.trackermap.vpn.VpnStatus
 import com.uruj.trackermap.core.insight.PhoneMakers
@@ -52,12 +55,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 
@@ -83,7 +88,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     private val graph = TrackerMapApp.graph
     private val db = graph.db
-    private val zone = ZoneId.systemDefault()
+    private val zone: ZoneId get() = ZoneId.systemDefault()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<UiEvent> = _events
@@ -121,13 +126,20 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     val search: StateFlow<com.uruj.trackermap.ui.model.SearchState> = _search.asStateFlow()
     private val _today = MutableStateFlow(com.uruj.trackermap.ui.model.TodayListState())
     val today: StateFlow<com.uruj.trackermap.ui.model.TodayListState> = _today.asStateFlow()
+    private val _history = MutableStateFlow(com.uruj.trackermap.ui.model.HistoryUi())
+    val history: StateFlow<com.uruj.trackermap.ui.model.HistoryUi> = _history.asStateFlow()
+    private val totals = com.uruj.trackermap.data.History(graph.db)
+    /** Whether the app is on screen. While it isn't, nothing here works out screens nobody sees. */
+    private val onScreen = MutableStateFlow(true)
     private var searchJob: kotlinx.coroutines.Job? = null
 
     private var receiptDay = 0 // 0 = today, -1 = yesterday ...
     private var scoreCache: Map<String, AppScore> = emptyMap()
 
     init {
-        viewModelScope.launch { graph.live.snapshot.collect { updatePulse() } }
+        viewModelScope.launch {
+            onScreen.collectLatest { on -> if (on) graph.live.snapshot.collect { updatePulse() } }
+        }
         // Settings shows Always-on VPN and the last stop, which change when monitoring starts or stops.
         viewModelScope.launch {
             var lastStatus: VpnStatus? = null
@@ -137,9 +149,13 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         // it is ready, so the first screen's globe has land on it even before the VPN starts.
         viewModelScope.launch { graph.intel(); updatePulse() }
         viewModelScope.launch(Dispatchers.IO) {
-            while (isActive) {
-                runCatching { refreshSlow() }
-                delay(15_000)
+            // Every 15 seconds while the app is on screen, at once when it comes back, and not at all in the background:
+            // these read days of history, which would cost battery for nothing.
+            onScreen.collectLatest { on ->
+                while (on && isActive) {
+                    runCatching { refreshSlow() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    delay(15_000)
+                }
             }
         }
         viewModelScope.launch { graph.settings.prefs.collect { refreshSettings() } }
@@ -226,7 +242,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val today = graph.analyzer.dayStart(now)
         refreshAlerts()
         scoreCache = graph.analyzer.scores(now - 7 * DAY)
-        val todayFlows = db.flows(today)
+        val saved = db.flows(today)
+        // With monitoring off nothing counts live, so today's numbers come from what was saved.
+        if (graph.live.snapshot.value.status.let { it != VpnStatus.ON && it != VpnStatus.STARTING })
+            graph.live.setTodayWhileOff(com.uruj.trackermap.vpn.Today.of(today, saved))
+        val todayFlows = saved.filter { !it.neverUsed }
         val phone = Scores.phone(scoreCache.values.filter { !isSystem(it.packageName) }, todayFlows)
         val ranked = com.uruj.trackermap.core.insight.TopApps.rank(todayFlows)
         val top = ranked.take(TOP_APPS).map { d ->
@@ -240,10 +260,50 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         refreshReceipt()
         _contacts.value = db.contacts(now - 2 * DAY, 100).map { c ->
             val country = graph.intelOrEmpty.countries[c.cc]
-            FirstContactUi(graph.catalog.label(c.pkg), c.domain, c.owner, country?.flag ?: "🌐", Format.minutesAgo(now, c.atMs), c.tracker)
+            FirstContactUi(graph.catalog.label(c.pkg), c.domain, c.owner, country?.flag ?: "🌐", Format.minutesAgo(now, c.atMs), c.tracker, c.pkg)
         }
         _detail.value?.let { loadDetail(it.pkg) }
         _today.value.kind?.let { loadToday(it) }
+        _history.value.period.takeIf { it != Period.TODAY }?.let { loadHistory(it) }
+    }
+
+    fun screenShown(shown: Boolean) { onScreen.value = shown }
+
+    override fun setPeriod(period: Period) {
+        // Keep the last numbers up, marked as loading, so the card doesn't jump while the new ones are added up.
+        _history.value = _history.value.copy(period = period, loading = period != Period.TODAY)
+        if (period != Period.TODAY) io { loadHistory(period) }
+    }
+
+    private fun loadHistory(period: Period) {
+        val now = System.currentTimeMillis()
+        val z = zone
+        val v = HistoryTotals.view(period, HistoryTotals.day(now, z), totals.days(now, z))
+        val short = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+        val long = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
+        val weekday = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
+        fun span(a: java.time.LocalDate, b: java.time.LocalDate) = when {
+            a == b -> a.format(weekday)
+            a.year == b.year -> "${a.format(short)} to ${b.format(short)}"
+            else -> "${a.format(long)} to ${b.format(long)}"
+        }
+        val ui = com.uruj.trackermap.ui.model.HistoryUi(
+            period = period, loading = false,
+            connections = v.totals.connections, trackers = v.totals.trackers, blocked = v.totals.blocked,
+            bytes = v.totals.bytes, mobileBytes = v.totals.mobileBytes,
+            companies = db.distinctSince(com.uruj.trackermap.data.Db.SEEN_COMPANY, v.from, z),
+            countries = db.distinctSince(com.uruj.trackermap.data.Db.SEEN_COUNTRY, v.from, z),
+            range = if (v.from == v.to) v.to.format(long) else if (v.from.year == v.to.year) "${v.from.format(short)} to ${v.to.format(long)}" else "${v.from.format(long)} to ${v.to.format(long)}",
+            since = when {
+                v.firstDay == null -> "Nothing recorded yet. Turn on monitoring and this fills in."
+                v.partial -> "Your history starts on ${v.firstDay!!.format(long)}."
+                else -> null
+            },
+            bars = v.bars.map { b ->
+                com.uruj.trackermap.ui.model.HistoryBarUi(b.label, span(b.from, b.to), b.totals.connections, b.totals.trackers, b.totals.blocked, b.totals.bytes, b.recorded)
+            },
+        )
+        if (_history.value.period == period) _history.value = ui
     }
 
     /** Background system parts with no icon in the launcher. Preinstalled apps you open (Photos, Chrome) are not. */
@@ -343,9 +403,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
 
     private fun refreshReceipt() {
         val now = System.currentTimeMillis()
-        val day = graph.analyzer.dayStart(now) + receiptDay * DAY
+        val z = zone
+        // By calendar, not by 24 hours: days are 23 or 25 hours long when clocks change.
+        val day = HistoryTotals.day(now, z).plusDays(receiptDay.toLong()).atStartOfDay(z).toInstant().toEpochMilli()
         val r = graph.analyzer.receipt(day)
-        _receipt.value = ReceiptState(r, weeklyText(now))
+        _receipt.value = ReceiptState(r, weeklyText(now), hasEarlier = (db.firstFlowAt() ?: now) < day, hasLater = receiptDay < 0)
     }
 
     private var weekly: Pair<Long, String?> = 0L to null
@@ -470,6 +532,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             simCountry = runCatching { tm?.simCountryIso?.uppercase(Locale.ROOT) }.getOrNull().orEmpty(),
             carrier = runCatching { tm?.simOperatorName }.getOrNull().orEmpty(),
             mutedApps = p.mutedApps.size,
+            look = Look.entries.firstOrNull { it.name == p.look } ?: Look.DARK,
         )
     }
 
@@ -600,7 +663,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     fun writeBackup(uri: Uri) = io {
         val text = com.uruj.trackermap.data.Backup.export(db, graph.settings, System.currentTimeMillis())
         val ok = runCatching { app.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray()) } }.isSuccess
-        _events.tryEmit(UiEvent.Toast(if (ok) "Saved your blocks and settings." else "Couldn't save the file. Try another place."))
+        _events.tryEmit(UiEvent.Toast(if (ok) "Saved your blocks, settings and daily totals." else "Couldn't save the file. Try another place."))
     }.let { }
 
     /** The person picked a backup file to read. */
@@ -615,7 +678,8 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             require(text.length < 2_000_000) { "This file is too big to be a Tracker Map backup." }
             val r = com.uruj.trackermap.data.Backup.import(text, db, graph.settings, System.currentTimeMillis())
             rulesChanged()
-            "Restored ${r.rules} blocks, ${r.budgets} data limits and ${r.quarantined} quarantined apps, and your settings."
+            "Restored ${r.rules} blocks, ${r.budgets} data limits and ${r.quarantined} quarantined apps, and your settings" +
+                (if (r.days > 0) ", with totals for ${Format.plural(r.days, "day")}." else ".")
         }.getOrElse { e -> (e as? IllegalArgumentException)?.message ?: "Couldn't read that file." }
         _events.tryEmit(UiEvent.Toast(msg))
     }.let { }
@@ -671,7 +735,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     /** Builds the list behind a Pulse number from today's saved connections, the same ones the numbers count. */
     private fun loadToday(kind: com.uruj.trackermap.ui.model.TodayKind) {
         val now = System.currentTimeMillis()
-        val flows = db.flows(graph.analyzer.dayStart(now))
+        val flows = db.flows(graph.analyzer.dayStart(now)).filter { !it.neverUsed }
         val countries = graph.intelOrEmpty.countries
         fun app(pkg: String?) = pkg?.let { graph.catalog.label(it) } ?: "Unknown app"
         fun n(x: Int) = "%,d".format(x)
@@ -792,7 +856,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
     }
 
     override fun shareReceipt() { _receipt.value.receipt?.let { Share.shareReceipt(app, it) } }
-    override fun previousDay() { receiptDay -= 1; io { refreshReceipt() } }
+    override fun previousDay() { if (!_receipt.value.hasEarlier) return; receiptDay -= 1; io { refreshReceipt() } }
     override fun nextDay() { if (receiptDay < 0) receiptDay += 1; io { refreshReceipt() } }
 
     override fun exportCsv() = io {
@@ -829,6 +893,7 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
                 currency = n.currency.trim().take(4).ifEmpty { it.currency },
                 notifyNewTrackers = n.notifyNewTrackers, notifyNight = n.notifyNight, notifySafety = n.notifySafety,
                 crowdOptIn = n.crowdOptIn, crowdServer = n.crowdServer.trim(), capturePcap = n.capturePcap, desktopServer = n.desktopServer,
+                look = n.look.name,
             )
         }
         if (restartNeeded && graph.live.snapshot.value.status == VpnStatus.ON) {

@@ -1,5 +1,6 @@
 package com.uruj.trackermap.vpn
 
+import com.uruj.trackermap.core.model.NetType
 import com.uruj.trackermap.ui.model.Arc
 import com.uruj.trackermap.ui.model.LiveEvent
 import com.uruj.trackermap.ui.model.Tone
@@ -26,7 +27,30 @@ data class Today(
     val roamingBytes: Long = 0,
     /** Data over a metered Wi-Fi, such as another phone's hotspot. */
     val hotspotWifiBytes: Long = 0,
-)
+) {
+    companion object {
+        /** Today's counters from the connections saved since [startMs], counted as they are live. */
+        fun of(startMs: Long, saved: List<com.uruj.trackermap.core.model.Flow>): Today {
+            // A connection that never said or sent anything isn't counted.
+            val flows = saved.filter { !it.neverUsed }
+            return Today(
+                dayStartMs = startMs,
+                connections = flows.size,
+                trackers = flows.count { it.isTracker },
+                blocked = flows.count { it.blocked },
+                // A blocked connection never reached the company or country.
+                companies = flows.filter { !it.blocked && !it.isLocalNetwork }.map { it.owner }.toSet(),
+                countries = flows.filter { !it.blocked }.mapNotNull { it.countryCode }.toSet(),
+                apps = flows.mapNotNull { it.packageName }.toSet(),
+                bytes = flows.sumOf { it.bytes },
+                mobileBytes = flows.filter { it.net.isMobile }.sumOf { it.bytes },
+                mobile5gBytes = flows.filter { it.net == NetType.MOBILE_5G }.sumOf { it.bytes },
+                roamingBytes = flows.filter { it.net == NetType.MOBILE_ROAMING }.sumOf { it.bytes },
+                hotspotWifiBytes = flows.filter { it.net == NetType.WIFI_METERED }.sumOf { it.bytes },
+            )
+        }
+    }
+}
 
 data class LiveSnapshot(
     val status: VpnStatus = VpnStatus.OFF,
@@ -70,6 +94,14 @@ class LiveHub {
             feed = feed, upRate = upRate, downRate = downRate, today = today, arcs = arcs,
             privateDns = privateDns, version = state.value.version + 1,
         )
+    }
+
+    /** While monitoring is off nothing pushes, so the screen that shows today brings the saved counters itself. */
+    @Synchronized
+    fun setTodayWhileOff(today: Today) {
+        val s = state.value
+        if (s.status == VpnStatus.ON || s.status == VpnStatus.STARTING) return
+        state.value = s.copy(today = today, version = s.version + 1)
     }
 
     fun clearFeed() { state.value = state.value.copy(feed = emptyList(), arcs = emptyList()) }

@@ -19,4 +19,12 @@ object ActivityResultContracts {
         override fun createIntent(context: Context, input: String): Intent = TODO()
         override fun parseResult(resultCode: Int, intent: Intent?) = false
     }
+    open class CreateDocument(private val mimeType: String) : ActivityResultContract<String, android.net.Uri?>() {
+        override fun createIntent(context: Context, input: String): Intent = TODO()
+        override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? = null
+    }
+    open class OpenDocument : ActivityResultContract<Array<String>, android.net.Uri?>() {
+        override fun createIntent(context: Context, input: Array<String>): Intent = TODO()
+        override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? = null
+    }
 }

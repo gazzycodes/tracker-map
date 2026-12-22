@@ -2,7 +2,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
 import com.uruj.trackermap.core.insight.AppScore
+import com.uruj.trackermap.core.insight.HistoryTotals
 import com.uruj.trackermap.core.insight.HourBucket
+import com.uruj.trackermap.core.insight.Period
+import com.uruj.trackermap.core.insight.Totals
 import com.uruj.trackermap.core.insight.Ranked
 import com.uruj.trackermap.core.insight.Receipt
 import com.uruj.trackermap.core.intel.Intel
@@ -14,6 +17,8 @@ import com.uruj.trackermap.ui.Tab
 import com.uruj.trackermap.ui.TrackerMapUi
 import com.uruj.trackermap.ui.model.*
 import com.uruj.trackermap.ui.screens.MorePage
+import com.uruj.trackermap.ui.theme.Look
+import com.uruj.trackermap.ui.theme.Palette
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 
@@ -94,34 +99,79 @@ fun main(args: Array<String>) {
     ), "Checked 142 apps just now")
     val receipt = ReceiptState(Receipt("Sat 12 Dec", 4_812, 38, 1_337, 212, 64, 11,
         listOf(Ranked("Google", 1900), Ranked("Meta", 820), Ranked("Amazon", 310)), listOf(Ranked("United States", 2100), Ranked("India", 1300), Ranked("Ireland", 600)),
-        Ranked("Truecaller", 412), 431, 1_350_000_000, 7.21, 2_100_000_000, 63), "38 apps went online this week. 3 updates added trackers. You blocked 1,204 tracker connections.")
+        Ranked("Truecaller", 412), 431, mobileBytes = 1_350_000_000, mobileCost = 7.21, totalBytes = 2_100_000_000, phoneScore = 63), "38 apps went online this week. 3 updates added trackers. You blocked 1,204 tracker connections.")
     val settings = SettingsState(vpnOn = true, desktopServer = true, desktopAddress = "http://192.168.1.23:8787/?key=k7m2pq9xra",
         dataNotice = "Tracker data: AdGuard companies database (CC BY-SA 4.0). Spyware list: Echap stalkerware-indicators (CC BY 4.0). Countries and networks: ip-location-db (public domain). Map: Natural Earth.")
     val contacts = listOf(FirstContactUi("Truecaller", "appsflyer.com", "AppsFlyer", "🇩🇪", "2 h ago", true), FirstContactUi("QuickCash Loans", "upl0ad-x7f9q2.xyz", "Unknown", "🇨🇳", "9 min ago", false))
     val base = Screens(true, pulse, apps, AppSort.DATA, false, null, night, alerts, contacts, scan, receipt, settings)
 
-    val shots = listOf<Triple<String, Screens, Nav.() -> Unit>>(
-        Triple("01-pulse", base, { tab = Tab.PULSE }),
-        Triple("02-apps", base, { tab = Tab.APPS }),
-        Triple("03-app-detail", base.copy(detail = detail), { tab = Tab.APPS }),
-        Triple("04-night", base, { tab = Tab.NIGHT }),
-        Triple("05-alerts", base, { tab = Tab.ALERTS }),
-        Triple("06-scan", base, { tab = Tab.MORE; more = MorePage.SCAN }),
-        Triple("07-receipt", base, { tab = Tab.MORE; more = MorePage.RECEIPT }),
-        Triple("08-settings", base, { tab = Tab.MORE; more = MorePage.SETTINGS }),
-        Triple("09-onboarding", base.copy(onboarded = false), { }),
-        Triple("10-off", base.copy(pulse = pulse.copy(vpnOn = false, feed = emptyList(), topAlerts = emptyList(), arcs = emptyList())), { tab = Tab.PULSE }),
+    // A full year ending today, less on the first days, for the history card.
+    val rnd = kotlin.random.Random(5)
+    val today = java.time.LocalDate.of(2026, 12, 22)
+    fun history(p: Period, days: Long): HistoryUi {
+        val data = (0 until days).associate { today.minusDays(it) to rnd.nextLong(900, 5200).let { n -> Totals(n, n * rnd.nextLong(4, 30) / 100, n / 40, n * 410_000, n * 160_000) } }
+        val v = HistoryTotals.view(p, today, data)
+        val f = java.time.format.DateTimeFormatter.ofPattern("d MMM", java.util.Locale.ENGLISH)
+        return HistoryUi(p, false, v.totals.connections, v.totals.trackers, v.totals.blocked, v.totals.bytes, v.totals.mobileBytes, 184, 31,
+            "${v.from.format(f)} to 22 Dec 2026", if (v.partial) "Your history starts on ${v.firstDay!!.format(f)} 2026." else null,
+            v.bars.map { HistoryBarUi(it.label, if (it.from == it.to) it.from.format(f) else "${it.from.format(f)} to ${it.to.format(f)}", it.totals.connections, it.totals.trackers, it.totals.blocked, it.totals.bytes, it.recorded) })
+    }
+    val top = listOf(TopAppUi("com.truecaller", "Truecaller", 412, 30, 12, 9_000_000), TopAppUi("in.startv.hotstar", "Hotstar", 96, 0, 7, 800_000_000), TopAppUi("com.whatsapp", "WhatsApp with a very long name indeed", 0, 0, 2, 120_000_000))
+    val manyNight = night.copy(apps = night.apps + List(20) { NightAppUi("app$it", listOf("Swiggy", "Keep Notes", "Motorola software update", "Zepto", "Flipkart")[it % 5], 3_000L * it, 6_000L * it, it + 1, "8:46 PM to 2:52 AM") })
+    val manyDetail = detail.copy(
+        companies = detail.companies + List(9) { CompanyNode("Company $it", it % 3 == 0, null, 90_000, 9 - it, listOf("US"), "co$it", false) },
+        domains = List(3) { detail.domains }.flatten().mapIndexed { i, d -> d.copy(host = "s$i." + d.host) },
+        versions = List(6) { VersionUi("14.$it.0", "$it weeks ago", emptyList(), emptyList()) },
     )
-    for ((name, s, setup) in shots) {
-        val nav = Nav().apply(setup)
-        val scene = ImageComposeScene(1080, 2340, Density(2.5f)) {
-            CompositionLocalProvider { TrackerMapUi(s, NoActions(), nav) }
+    val full = base.copy(pulse = pulse.copy(topApps = top, periodBytes = 1_350_000_000, free5gBytes = 320_000_000), night = manyNight,
+        dismissed = alerts.map { it.copy(key = "x" + it.key) },
+        settings = settings.copy(makerName = "Motorola", makerSteps = listOf(MakerStepUi("Background app use", "Settings, Battery, Background app use, Tracker Map: Always allow.", true))))
+    val nav: Map<String, Pair<Screens, Nav.() -> Unit>> = linkedMapOf(
+        "01-pulse" to (full to { tab = Tab.PULSE }),
+        "02-apps" to (full to { tab = Tab.APPS }),
+        "03-app-detail" to (full.copy(detail = manyDetail) to { tab = Tab.APPS }),
+        "04-night" to (full to { tab = Tab.NIGHT }),
+        "05-alerts" to (full to { tab = Tab.ALERTS }),
+        "06-scan" to (full to { tab = Tab.MORE; more = MorePage.SCAN }),
+        "07-receipt" to (full to { tab = Tab.MORE; more = MorePage.RECEIPT }),
+        "08-settings" to (full to { tab = Tab.MORE; more = MorePage.SETTINGS }),
+        "09-onboarding" to (full.copy(onboarded = false) to { }),
+        "10-off" to (full.copy(pulse = pulse.copy(vpnOn = false, feed = emptyList(), topAlerts = emptyList(), arcs = emptyList())) to { tab = Tab.PULSE }),
+        "11-week" to (full.copy(history = history(Period.WEEK, 3)) to { tab = Tab.PULSE }),
+        "12-month" to (full.copy(history = history(Period.MONTH, 400)) to { tab = Tab.PULSE }),
+        "13-year" to (full.copy(history = history(Period.YEAR, 400)) to { tab = Tab.PULSE }),
+        "14-all" to (full.copy(history = history(Period.ALL, 60)) to { tab = Tab.PULSE }),
+        "15-more" to (full to { tab = Tab.MORE }),
+        "16-setup" to (full.copy(setupDone = false) to { }),
+        "17-search" to (full.copy(search = SearchState("me", listOf(SearchHit("Truecaller", "12 trackers", "com.truecaller", true)), listOf(SearchHit("Meta", "4 apps", null, true)))) to { tab = Tab.MORE; more = MorePage.SEARCH }),
+        "18-today" to (full.copy(today = TodayListState(TodayKind.TRACKERS, false, "1,337 tracker connections to 80 places from 12 apps", List(5) { TodayRow("k$it", "app-measurement.com", "Truecaller · Google · United States", "300× · 2 MB · last 3 min ago", if (it < 4) "p" else null, true) })) to { tab = Tab.PULSE }),
+    )
+    // Which: names (or parts of them) to draw; look, width in dp, text size and height come from the environment.
+    val only = args.drop(2)
+    val look = Look.valueOf(System.getenv("SHOT_LOOK") ?: "DARK")
+    val widthDp = System.getenv("SHOT_WIDTH")?.toInt() ?: 432
+    val font = System.getenv("SHOT_FONT")?.toFloat() ?: 1f
+    val heightDp = System.getenv("SHOT_HEIGHT")?.toInt() ?: 936
+    // "x,y;x,y" in dp: tapped in turn before the picture is taken.
+    val taps = System.getenv("SHOT_TAPS")?.split(";")?.map { it.split(",").map(String::toFloat) }.orEmpty()
+    Palette.use(look)
+    for ((name, v) in nav) {
+        if (only.isNotEmpty() && only.none { it in name }) continue
+        val d = 2.5f
+        val n = Nav().apply(v.second)
+        val scene = ImageComposeScene((widthDp * d).toInt(), (heightDp * d).toInt(), Density(d, font)) { CompositionLocalProvider { TrackerMapUi(v.first, NoActions(), n) } }
+        var t = 0L
+        fun run(frames: Int) { repeat(frames) { t += 150_000_000L; scene.render(t) } }
+        run(9)
+        for ((x, y) in taps) {
+            val at = androidx.compose.ui.geometry.Offset(x * d, y * d)
+            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Press, at); run(1)
+            scene.sendPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Release, at); run(7)
         }
-        var img = scene.render(0)
-        for (t in 1..12) img = scene.render(t * 200_000_000L)
-        File(out, "$name.png").writeBytes(img.encodeToData(EncodedImageFormat.PNG)!!.bytes)
+        val suffix = listOfNotNull(look.name.lowercase().takeIf { look != Look.DARK }, "w$widthDp".takeIf { widthDp != 432 }, "f$font".takeIf { font != 1f }).joinToString("") { "-$it" }
+        File(out, "$name$suffix.png").writeBytes(scene.render(t).encodeToData(EncodedImageFormat.PNG)!!.bytes)
         scene.close()
-        println("wrote $name.png")
+        println("wrote $name$suffix.png")
     }
 }
 

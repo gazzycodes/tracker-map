@@ -3,9 +3,11 @@ package com.uruj.trackermap.ui.model
 import com.uruj.trackermap.core.insight.AppScore
 import com.uruj.trackermap.core.insight.HourBucket
 import com.uruj.trackermap.core.insight.Receipt
+import com.uruj.trackermap.core.insight.Period
 import com.uruj.trackermap.core.model.AlertAction
 import com.uruj.trackermap.core.model.AlertKind
 import com.uruj.trackermap.core.model.Severity
+import com.uruj.trackermap.ui.theme.Look
 
 /*
  * Plain state the screens draw. No Android types here, so the whole UI can be previewed and
@@ -234,9 +236,48 @@ data class ScanState(
     val lastScanText: String? = null,
 )
 
-data class ReceiptState(val receipt: Receipt? = null, val weeklySummary: String? = null)
+data class ReceiptState(
+    val receipt: Receipt? = null,
+    val weeklySummary: String? = null,
+    /** Whether there is a day before or after this one to go to. */
+    val hasEarlier: Boolean = true,
+    val hasLater: Boolean = false,
+)
 
-data class FirstContactUi(val appLabel: String, val domain: String, val owner: String, val flag: String, val whenText: String, val isTracker: Boolean)
+data class FirstContactUi(val appLabel: String, val domain: String, val owner: String, val flag: String, val whenText: String, val isTracker: Boolean, val pkg: String? = null)
+
+/** One bar of the history chart: a day, or a run of days in long periods. */
+data class HistoryBarUi(
+    /** Short text under the bar, blank where it would crowd. */
+    val label: String,
+    /** The day or days in full, such as "Tue 22 Dec". */
+    val span: String,
+    val connections: Long,
+    val trackers: Long,
+    val blocked: Long,
+    val bytes: Long,
+    /** False before the first recorded day: unknown, not zero. */
+    val recorded: Boolean = true,
+)
+
+/** Pulse's numbers for a week, a month, a year or everything so far. */
+data class HistoryUi(
+    val period: Period = Period.TODAY,
+    val loading: Boolean = false,
+    val connections: Long = 0,
+    val trackers: Long = 0,
+    val blocked: Long = 0,
+    val bytes: Long = 0,
+    val mobileBytes: Long = 0,
+    /** Different ones over the whole period, each counted once. */
+    val companies: Int = 0,
+    val countries: Int = 0,
+    /** "16 to 22 Dec 2026": the days the numbers really cover. */
+    val range: String = "",
+    /** Set when the history starts later than the period: "Your history starts on 20 Dec 2026." */
+    val since: String? = null,
+    val bars: List<HistoryBarUi> = emptyList(),
+)
 
 data class SettingsState(
     val vpnOn: Boolean = false,
@@ -285,6 +326,7 @@ data class SettingsState(
     val simCountry: String = "",
     val carrier: String = "",
     val mutedApps: Int = 0,
+    val look: Look = Look.DARK,
 )
 
 /** Everything the app draws at one moment, so the whole UI is a function of plain values. */
@@ -308,6 +350,7 @@ data class Screens(
     val search: SearchState = SearchState(),
     /** The list a Pulse number opens; kind is null while none is open. */
     val today: TodayListState = TodayListState(),
+    val history: HistoryUi = HistoryUi(),
 )
 
 /** What a number on Pulse counts. */

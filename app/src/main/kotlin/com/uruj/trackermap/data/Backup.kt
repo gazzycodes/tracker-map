@@ -3,17 +3,22 @@ package com.uruj.trackermap.data
 import com.uruj.trackermap.core.insight.PlanKind
 import com.uruj.trackermap.core.rules.Target
 import com.uruj.trackermap.core.rules.When
+import com.uruj.trackermap.core.insight.HistoryTotals
+import com.uruj.trackermap.core.insight.Totals
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
- * Blocks and settings in one small JSON file, to move them to a new phone or keep a copy before
- * a reinstall. History is not included: it can be large and it is private.
+ * Blocks, settings and daily totals in one small JSON file, to move them to a new phone or keep a copy before
+ * a reinstall. Single connections are not included: they can be many and they are private. What each day added up to is,
+ * with the names of the companies and countries reached, because totals older than the stored connections exist nowhere else.
  */
 object Backup {
     const val FORMAT = "tracker-map-backup"
 
-    data class Result(val rules: Int, val budgets: Int, val quarantined: Int)
+    data class Result(val rules: Int, val budgets: Int, val quarantined: Int, val days: Int = 0)
 
     fun export(db: Db, settings: Settings, atMs: Long): String {
         val o = JSONObject()
@@ -59,6 +64,15 @@ object Backup {
             put("quiet_to", p.quietToHour)
             put("night_auto", p.nightAuto)
             put("muted_apps", JSONArray(p.mutedApps.sorted()))
+            put("look", p.look)
+        })
+        val zone = ZoneId.systemDefault()
+        val days = HistoryTotals.merge(db.keptTotals(), HistoryTotals.byDay(db.quarterTotals(0, Long.MAX_VALUE), zone))
+        o.put("totals", JSONObject().apply {
+            put("days", JSONObject().apply {
+                for ((d, t) in days.toSortedMap()) put(d.toString(), JSONArray(listOf(t.connections, t.trackers, t.blocked, t.bytes, t.mobileBytes)))
+            })
+            for ((key, kind) in SEEN) put(key, JSONObject().apply { for ((v, d) in db.allSeen(kind, zone).toSortedMap()) put(v, d.toString()) })
         })
         return o.toString(2)
     }
@@ -122,9 +136,36 @@ object Backup {
                     quietToHour = s.optInt("quiet_to", p.quietToHour).coerceIn(0, 23),
                     nightAuto = s.optBoolean("night_auto", p.nightAuto),
                     mutedApps = s.optJSONArray("muted_apps")?.let { a -> (0 until a.length()).mapNotNull { a.optString(it).ifBlank { null } }.toSet() + p.mutedApps } ?: p.mutedApps,
+                    look = s.optString("look", p.look).takeIf { l -> com.uruj.trackermap.ui.theme.Look.entries.any { it.name == l } } ?: p.look,
                 )
             }
         }
-        return Result(rules, budgets, quarantined)
+        val days = o.optJSONObject("totals")?.let { importTotals(it, db, atMs) } ?: 0
+        return Result(rules, budgets, quarantined, days)
     }
+
+    /** Daily totals from a file, leaving out anything that can't be right. Returns how many days it held. */
+    private fun importTotals(o: JSONObject, db: Db, atMs: Long): Int {
+        val zone = ZoneId.systemDefault()
+        // A day ahead, because the file may come from a phone in an earlier time zone.
+        val latest = HistoryTotals.day(atMs, zone).plusDays(1)
+        fun day(text: String) = runCatching { LocalDate.parse(text) }.getOrNull()?.takeIf { it >= HistoryTotals.EARLIEST && it <= latest }
+        val days = HashMap<LocalDate, Totals>()
+        o.optJSONObject("days")?.let { ds ->
+            for (k in ds.keys()) {
+                val d = day(k) ?: continue
+                val a = ds.optJSONArray(k) ?: continue
+                val n = LongArray(5) { a.optLong(it, -1) }
+                if (n.any { it < 0 } || n[1] > n[0] || n[2] > n[0] || n[4] > n[3]) continue
+                days[d] = Totals(n[0], n[1], n[2], n[3], n[4])
+            }
+        }
+        val seen = SEEN.associate { (key, kind) ->
+            kind to (o.optJSONObject(key)?.let { vs -> vs.keys().asSequence().mapNotNull { v -> day(vs.optString(v))?.let { v to it } }.toMap() } ?: emptyMap())
+        }
+        if (days.isNotEmpty() || seen.values.any { it.isNotEmpty() }) db.mergeTotals(days, seen, zone)
+        return days.size
+    }
+
+    private val SEEN = listOf("companies" to Db.SEEN_COMPANY, "countries" to Db.SEEN_COUNTRY)
 }

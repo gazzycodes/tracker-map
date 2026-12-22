@@ -11,4 +11,11 @@ open class ComponentActivity : Activity() {
     ): androidx.activity.result.ActivityResultLauncher<I> = TODO()
 }
 
-fun ComponentActivity.enableEdgeToEdge() {}
+class SystemBarStyle private constructor() {
+    companion object {
+        @JvmStatic fun light(scrim: Int, darkScrim: Int): SystemBarStyle = TODO()
+        @JvmStatic fun dark(scrim: Int): SystemBarStyle = TODO()
+    }
+}
+
+fun ComponentActivity.enableEdgeToEdge(statusBarStyle: SystemBarStyle = TODO(), navigationBarStyle: SystemBarStyle = TODO()) {}

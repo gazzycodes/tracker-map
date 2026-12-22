@@ -44,6 +44,8 @@ data class Prefs(
     val setupDone: Boolean = false,
     /** Apps the person chose not to hear about. Alerts for them still show in the app, quietly. */
     val mutedApps: Set<String> = emptySet(),
+    /** The app's look: "DARK", "LIGHT" or "GEEK" (see ui.theme.Look). */
+    val look: String = "DARK",
 ) {
     val plan get() = Plan(planRupees, planGbPerDay, planDays, unlimited5g, planKind, planGbPerMonth, planResetDay, currency)
 }
@@ -111,6 +113,7 @@ class Settings(private val context: Context) {
         // People who set up an earlier build already chose their plan: don't make them do it again.
         setupDone = sp.getBoolean("setup_done", sp.getBoolean("onboarded", false)),
         mutedApps = sp.getStringSet("muted_apps", emptySet())?.toSet() ?: emptySet(),
+        look = sp.getString("look", "DARK") ?: "DARK",
     )
 
     private fun write(p: Prefs) {
@@ -143,6 +146,7 @@ class Settings(private val context: Context) {
             .putString("desktop_pin", p.desktopPin)
             .putBoolean("setup_done", p.setupDone)
             .putStringSet("muted_apps", p.mutedApps)
+            .putString("look", p.look)
             .apply()
     }
 }

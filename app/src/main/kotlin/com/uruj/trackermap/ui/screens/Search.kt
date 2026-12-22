@@ -1,6 +1,5 @@
 package com.uruj.trackermap.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +29,7 @@ import com.uruj.trackermap.ui.model.SearchHit
 import com.uruj.trackermap.ui.model.SearchState
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.components.OpenRow
 import com.uruj.trackermap.ui.theme.Type
 
 /** One box that finds an app, a company or a server anywhere in the kept history. */
@@ -44,7 +44,7 @@ fun SearchScreen(s: SearchState, actions: UiActions, onBack: () -> Unit, content
                 label = { Text("App, company or server") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Edge),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Palette.Cyan, unfocusedBorderColor = Palette.Muted),
             )
         }
         val none = s.apps.isEmpty() && s.companies.isEmpty() && s.servers.isEmpty()
@@ -60,15 +60,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.section(title: String
     if (hits.isEmpty()) return
     item { SectionLabel(title) }
     items(hits, key = { title + it.title + it.pkg + it.detail }) { h ->
-        Row(
-            Modifier.fillMaxWidth().clickable(enabled = h.pkg != null) { h.pkg?.let(actions::openApp) }.padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        OpenRow("Open the app", h.pkg?.let { p -> { actions.openApp(p) } }, vertical = 6.dp) {
             Column(Modifier.weight(1f)) {
                 Text(h.title, color = if (h.isTracker) Palette.Amber else Palette.Text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(h.detail, style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (h.pkg != null) Text("›", color = Palette.Muted, fontSize = 18.sp)
         }
     }
 }

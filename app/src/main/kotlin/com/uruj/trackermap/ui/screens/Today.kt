@@ -1,6 +1,5 @@
 package com.uruj.trackermap.ui.screens
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,6 +20,7 @@ import com.uruj.trackermap.ui.components.EmptyNote
 import com.uruj.trackermap.ui.model.TodayListState
 import com.uruj.trackermap.ui.model.UiActions
 import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.components.OpenRow
 import com.uruj.trackermap.ui.theme.Type
 
 /** The list behind a number on Pulse: what went where today. Tapping a row opens the app that made it. */
@@ -34,10 +34,7 @@ fun TodayScreen(s: TodayListState, actions: UiActions, contentPadding: PaddingVa
         if (s.loading && s.rows.isEmpty()) item { EmptyNote("Loading today's list…") }
         else if (s.rows.isEmpty()) item { EmptyNote("Nothing yet today. Turn on monitoring and this fills in as your apps connect.") }
         items(s.rows, key = { it.key }) { r ->
-            Row(
-                Modifier.fillMaxWidth().clickable(enabled = r.pkg != null) { r.pkg?.let(actions::openApp) }.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            OpenRow("Open the app", r.pkg?.let { p -> { actions.openApp(p) } }, vertical = 6.dp) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         r.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp,
@@ -46,7 +43,6 @@ fun TodayScreen(s: TodayListState, actions: UiActions, contentPadding: PaddingVa
                     Text(r.detail, style = Type.Mono.copy(fontSize = 11.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     r.extra?.let { Text(it, style = Type.Mono.copy(fontSize = 11.sp, color = Palette.Muted), maxLines = 2, overflow = TextOverflow.Ellipsis) }
                 }
-                if (r.pkg != null) Text("›", color = Palette.Muted, fontSize = 18.sp)
             }
         }
         if (s.more > 0) item { EmptyNote("And ${s.more} more. Search in More finds any of them.") }

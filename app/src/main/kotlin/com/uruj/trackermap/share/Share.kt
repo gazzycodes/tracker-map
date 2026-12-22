@@ -14,6 +14,10 @@ import com.uruj.trackermap.core.insight.Format
 import com.uruj.trackermap.core.insight.Receipt
 import com.uruj.trackermap.core.model.Flow
 import com.uruj.trackermap.vpn.PcapCapture
+import androidx.compose.ui.graphics.toArgb
+import com.uruj.trackermap.ui.theme.Colors
+import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.theme.colorsFor
 import java.io.File
 
 /** Builds the shareable receipt card and the CSV / PCAP exports, and hands them to Android's share sheet. */
@@ -23,13 +27,14 @@ object Share {
     private const val H = 1920
     private const val PAD = 110f
 
-    fun receiptBitmap(r: Receipt): Bitmap {
+    fun receiptBitmap(r: Receipt, colors: Colors = colorsFor(Palette.look)): Bitmap {
         val mono = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        val sans = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val sans = if (colors.mono) mono else Typeface.create("sans-serif-medium", Typeface.NORMAL)
         fun p(size: Float, color: Int, tf: Typeface = sans, align: Paint.Align = Paint.Align.LEFT) =
             Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = tf; textAlign = align }
-        val cyan = 0xFF2EE6F0.toInt(); val amber = 0xFFFFB02E.toInt(); val magenta = 0xFFFF3DA8.toInt()
-        val dim = 0xFF6B8A93.toInt(); val white = 0xFFE8FBFF.toInt()
+        // The card wears the look the app has.
+        val cyan = colors.cyan.toArgb(); val amber = colors.amber.toArgb(); val magenta = colors.magenta.toArgb()
+        val dim = colors.muted.toArgb(); val white = colors.text.toArgb()
         val inner = W - 2 * PAD
         val nf = java.text.NumberFormat.getIntegerInstance()
 
@@ -82,8 +87,8 @@ object Share {
         val bmp = Bitmap.createBitmap(W, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         // The card fills the whole picture, edge to edge, so chat apps show no dark frame around it.
-        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, height.toFloat(), 0xFF0B1E26.toInt(), 0xFF1A1020.toInt(), Shader.TileMode.CLAMP) })
-        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), height.toFloat(), 0x332EE6F0, 0x22FF3DA8, Shader.TileMode.CLAMP) })
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, 0f, height.toFloat(), colors.cardTop.toArgb(), colors.cardBottom.toArgb(), Shader.TileMode.CLAMP) })
+        c.drawPaint(Paint().apply { shader = LinearGradient(0f, 0f, W.toFloat(), height.toFloat(), colors.cyan.copy(alpha = if (colors.light) 0.08f else 0.2f).toArgb(), colors.magenta.copy(alpha = if (colors.light) 0.05f else 0.13f).toArgb(), Shader.TileMode.CLAMP) })
         var y = maxOf(PAD + 40, (height - footer - total) / 2)
         for (row in rows) y += row(c, y)
         // The name sits on its own line at the bottom, always below the content.

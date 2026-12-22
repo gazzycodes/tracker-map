@@ -8,11 +8,14 @@ plugins {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 
-sourceSets { main { kotlin.srcDirs("src/main/kotlin", "../../../app/src/main/kotlin/com/uruj/trackermap/ui") } }
+sourceSets { main { kotlin.srcDirs("src/main/kotlin", "../../../app/src/main/kotlin/com/uruj/trackermap/ui", "../stubs/src/main/kotlin") } }
 
 val composeMp = "1.5.12"
 dependencies {
     implementation(project(":core"))
+    implementation(libs.kotlinx.coroutines.core)
+    compileOnly("org.robolectric:android-all:15-robolectric-14663667-2")
+    runtimeOnly("org.robolectric:android-all:15-robolectric-14663667-2")
     implementation("org.jetbrains.compose.ui:ui:$composeMp")
     implementation("org.jetbrains.compose.foundation:foundation:$composeMp")
     implementation("org.jetbrains.compose.material3:material3:$composeMp")
@@ -23,5 +26,6 @@ application {
 }
 tasks.named<JavaExec>("run") {
     args(file("../../../app/src/main/assets/intel").absolutePath, layout.buildDirectory.dir("shots").get().asFile.absolutePath)
+    (findProperty("only") as String?)?.split(",")?.let { args(it) }
     systemProperty("java.awt.headless", "true")
 }

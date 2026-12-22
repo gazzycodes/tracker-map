@@ -1,15 +1,21 @@
 package com.uruj.trackermap.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -19,8 +25,18 @@ import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.uruj.trackermap.ui.model.Arc
 import com.uruj.trackermap.ui.theme.Palette
+import com.uruj.trackermap.ui.theme.Type
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlin.math.PI
 import kotlin.math.acos
 import kotlin.math.cos
@@ -28,8 +44,14 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * A dotted globe that turns slowly, with a glowing arc from home to every country the phone is
- * talking to. Arc brightness follows how much traffic went there in the last minute.
+ * A dotted globe with a glowing arc from home to every country the phone is talking to; arc brightness follows how
+ * much went there in the last minute. Drag it sideways to turn it.
+ *
+ * It moves only when that says something, so an open screen doesn't keep the phone drawing:
+ *  - a dot runs along an arc once when an app has just connected there;
+ *  - the globe turns slowly for [TURN_MS] after it appears, then rests.
+ * Nothing moves while monitoring is off ([live] false), when the phone asks for less motion ([LocalMotion]), once it is
+ * scrolled out of view, or while the app isn't on screen (withFrameMillis waits for a frame that never comes).
  */
 @Composable
 fun Globe(
@@ -39,51 +61,117 @@ fun Globe(
     homeLat: Double,
     homeLon: Double,
     modifier: Modifier = Modifier,
-    spin: Boolean = true,
+    live: Boolean = true,
+    /** Says that it can be turned, until it has been. */
+    hint: Boolean = false,
 ) {
-    val t = rememberInfiniteTransition(label = "globe")
-    val turn by t.animateFloat(0f, 360f, infiniteRepeatable(tween(90_000, easing = LinearEasing)), label = "turn")
-    val flow by t.animateFloat(0f, 1f, infiniteRepeatable(tween(2_400, easing = LinearEasing), RepeatMode.Restart), label = "flow")
+    var turned by rememberSaveable { mutableStateOf(false) }
+    val moves = LocalMotion.current && live
+    var phase by remember { mutableFloatStateOf(0f) }
+    var dragged by rememberSaveable { mutableFloatStateOf(0f) }
+    // Where along its arc the running dot is, and which countries it is running to.
+    var flow by remember { mutableFloatStateOf(-1f) }
+    var running by remember { mutableStateOf(emptySet<String>()) }
     // Land dots in radians, computed once.
     val pts = remember(landLat, landLon) { DoubleArray(landLat.size * 2) { i -> Math.toRadians((if (i % 2 == 0) landLat[i / 2] else landLon[i / 2]).toDouble()) } }
 
-    Canvas(modifier) {
-        val r = size.minDimension / 2f * 0.92f
-        val c = Offset(size.width / 2, size.height / 2)
-        // Keep home in view: the globe swings ±35° around it instead of spinning all the way.
-        val lon0 = Math.toRadians(homeLon + if (spin) 35 * sin(turn / 180.0 * PI) else 0.0)
-        val lat0 = Math.toRadians(homeLat.coerceIn(-50.0, 50.0) * 0.6)
-        val proj = Projection(c, r, lat0, lon0)
-
-        // Atmosphere and disc.
-        drawCircle(Brush.radialGradient(listOf(Palette.Cyan.copy(alpha = 0.10f), Color.Transparent), c, r * 1.25f), r * 1.25f, c)
-        drawCircle(Brush.radialGradient(listOf(Color(0xFF0C1A22), Palette.Void), Offset(c.x - r * 0.3f, c.y - r * 0.35f), r * 1.4f), r, c)
-        drawCircle(Palette.Cyan.copy(alpha = 0.25f), r, c, style = Stroke(1f))
-
-        // Land, in three brightness bands so it reads as a sphere.
-        val bands = Array(3) { ArrayList<Offset>(pts.size / 6) }
-        var i = 0
-        while (i < pts.size) {
-            val o = proj.project(pts[i], pts[i + 1])
-            if (o != null) bands[if (proj.depth > 0.66) 2 else if (proj.depth > 0.33) 1 else 0].add(o)
-            i += 2
+    if (moves) LaunchedEffect(Unit) {
+        // 15 steps a second: at this speed each step is under a pixel, so more frames would look the same and cost more.
+        val started = withFrameMillis { it }
+        var last = started
+        while (true) {
+            delay(66)
+            val now = withFrameMillis { it }
+            val left = TURN_MS - (now - started)
+            if (left <= 0) break
+            // Slows to a stop over the last three seconds instead of halting.
+            phase += (now - last).coerceAtMost(200) / 90_000f * 360f * (left / 3_000f).coerceAtMost(1f)
+            last = now
         }
-        val dot = (r / 150f).coerceIn(1.2f, 3f)
-        bands.forEachIndexed { b, list ->
-            drawPoints(list, PointMode.Points, Palette.Cyan.copy(alpha = 0.18f + 0.22f * b), strokeWidth = dot, cap = StrokeCap.Round)
+    }
+    val weights = remember { HashMap<String, Float>() }
+    val fresh = remember { MutableSharedFlow<Set<String>>(replay = 0, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    LaunchedEffect(arcs) {
+        val risen = arcs.filter { it.weight > (weights[it.countryCode] ?: 0f) }.map { it.countryCode }.toSet()
+        weights.clear(); arcs.associateTo(weights) { it.countryCode to it.weight }
+        if (risen.isNotEmpty()) fresh.emit(risen)
+    }
+    if (moves) LaunchedEffect(Unit) {
+        try {
+            fresh.collect { to ->
+                running = to
+                val started = withFrameMillis { it }
+                while (true) {
+                    val f = (withFrameMillis { it } - started) / RUN_MS.toFloat()
+                    if (f >= 1f) break
+                    flow = f
+                    delay(25)
+                }
+                flow = -1f
+                delay(REST_MS) // on a busy phone, a breath between runs
+            }
+        } finally { flow = -1f }
+    }
+
+    fun lon0() = Math.toRadians(homeLon + 35 * sin(phase / 180.0 * PI) - dragged)
+    val lat0 = Math.toRadians(homeLat.coerceIn(-50.0, 50.0) * 0.6)
+
+    Box(
+        modifier
+            .pointerInput(Unit) { detectHorizontalDragGestures { change, dx -> change.consume(); turned = true; dragged = (dragged + dx / size.width * 150f) % 360f } }
+            .semantics { contentDescription = if (arcs.isEmpty()) "Globe" else "Globe with lines to ${arcs.size} places your apps just reached" },
+    ) {
+        // The land and the lines are separate drawings, each kept until it changes: a dot running along a line doesn't
+        // make the thousands of land dots draw again.
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+            val r = size.minDimension / 2f * 0.92f
+            val c = Offset(size.width / 2, size.height / 2)
+            val proj = Projection(c, r, lat0, lon0())
+
+            // Atmosphere and disc.
+            drawCircle(Brush.radialGradient(listOf(Palette.Cyan.copy(alpha = 0.10f), Color.Transparent), c, r * 1.25f), r * 1.25f, c)
+            drawCircle(Brush.radialGradient(listOf(Palette.Globe, if (Palette.isLight) Palette.CardBottom else Palette.Void), Offset(c.x - r * 0.3f, c.y - r * 0.35f), r * 1.4f), r, c)
+            drawCircle(Palette.Cyan.copy(alpha = 0.25f), r, c, style = Stroke(1f))
+
+            // Land, in three brightness bands so it reads as a sphere.
+            val bands = Array(3) { ArrayList<Offset>(pts.size / 6) }
+            var i = 0
+            while (i < pts.size) {
+                val o = proj.project(pts[i], pts[i + 1])
+                if (o != null) bands[if (proj.depth > 0.66) 2 else if (proj.depth > 0.33) 1 else 0].add(o)
+                i += 2
+            }
+            val dot = (r / 150f).coerceIn(1.2f, 3f)
+            bands.forEachIndexed { b, list ->
+                drawPoints(list, PointMode.Points, Palette.Cyan.copy(alpha = (if (Palette.isLight) 0.28f else 0.18f) + 0.22f * b), strokeWidth = dot, cap = StrokeCap.Round)
+            }
         }
+        Canvas(Modifier.fillMaxSize().graphicsLayer()) {
+            val r = size.minDimension / 2f * 0.92f
+            val c = Offset(size.width / 2, size.height / 2)
+            val proj = Projection(c, r, lat0, lon0())
+            val dot = (r / 150f).coerceIn(1.2f, 3f)
+            val hLat = Math.toRadians(homeLat)
+            val hLon = Math.toRadians(homeLon)
+            for (a in arcs) drawArcTo(proj, hLat, hLon, Math.toRadians(a.lat), Math.toRadians(a.lon), Palette.tone(a.tone), a.weight, if (a.countryCode in running) flow else -1f)
 
-        // Arcs from home.
-        val hLat = Math.toRadians(homeLat)
-        val hLon = Math.toRadians(homeLon)
-        for (a in arcs) drawArcTo(proj, hLat, hLon, Math.toRadians(a.lat), Math.toRadians(a.lon), Palette.tone(a.tone), a.weight, flow)
-
-        proj.project(hLat, hLon)?.let { home ->
-            drawCircle(Palette.Cyan.copy(alpha = 0.25f), dot * 5, home)
-            drawCircle(Palette.Cyan, dot * 2, home)
+            proj.project(hLat, hLon)?.let { home ->
+                drawCircle(Palette.Cyan.copy(alpha = 0.25f), dot * 5, home)
+                drawCircle(Palette.Cyan, dot * 2, home)
+            }
+        }
+        if (hint && !turned) Row(Modifier.align(Alignment.BottomCenter), verticalAlignment = Alignment.CenterVertically) {
+            Chevron(Palette.Muted, 10.dp, left = true)
+            Text(" Drag to turn ", style = Type.Label.copy(letterSpacing = 0.sp))
+            Chevron(Palette.Muted, 10.dp)
         }
     }
 }
+
+/** How long the globe turns after it appears, how long a dot takes along its arc, and the rest between runs. */
+private const val TURN_MS = 20_000L
+private const val RUN_MS = 1_300L
+private const val REST_MS = 2_700L
 
 private class Projection(val c: Offset, val r: Float, lat0: Double, val lon0: Double) {
     private val sinLat0 = sin(lat0)
@@ -136,7 +224,7 @@ private fun DrawScope.drawArcTo(p: Projection, lat1: Double, lon1: Double, lat2:
     drawPath(path, color.copy(alpha = alpha), style = Stroke(width = 1.6f, cap = StrokeCap.Round))
     head?.let {
         drawCircle(color.copy(alpha = alpha * 0.4f), 7f, it)
-        drawCircle(Color.White.copy(alpha = alpha), 2.2f, it)
+        drawCircle((if (Palette.isLight) color else Color.White).copy(alpha = alpha), 2.6f, it)
     }
     p.project(lat2, lon2)?.let { drawCircle(color.copy(alpha = alpha), 3.5f, it) }
 }
