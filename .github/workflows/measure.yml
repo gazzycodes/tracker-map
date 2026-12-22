@@ -1,0 +1,76 @@
+# Puts a released build and this branch's build side by side on one emulator:
+#  - how much each draws and how much processor time it uses while nobody touches it, and with the app off screen;
+#  - that this build installs over the released one with the same signing key, and keeps all its history.
+# Runs only when a branch called measure-<something> is pushed. Figures are in the job log; pictures go to review-measure.
+name: Measure against the last release
+
+on:
+  push:
+    branches: ["measure-*"]
+
+concurrency:
+  group: measure
+  cancel-in-progress: true
+
+env:
+  BEFORE: build-16
+  NEXT: 17
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The key the releases are signed with. Without it nothing here means anything, so a miss fails the run.
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/tracker-map-keys/debug.keystore
+          key: debug-keystore-v2
+          fail-on-cache-miss: true
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build this branch, numbered as the next release
+        run: |
+          export TRACKER_MAP_DEBUG_KEYSTORE=$HOME/tracker-map-keys/debug.keystore
+          GITHUB_RUN_NUMBER=$NEXT ./gradlew --no-daemon :app:assembleFossDebug :testtraffic:assembleDebug
+          cp app/build/outputs/apk/foss/debug/*.apk after.apk
+
+      - name: Fetch the released build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$BEFORE" -p '*.apk' -O before.apk
+
+      - name: Measure
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 3072M
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: bash tools/e2e/measure.sh before.apk after.apk
+
+      - name: Keep the pictures and figures on a branch
+        if: always()
+        run: |
+          cd measure-out && [ -n "$(ls)" ] || exit 0
+          git init -q -b review && git add .
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Before and after, ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" review:review-measure
