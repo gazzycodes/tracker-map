@@ -20,6 +20,8 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      KEY_IS_SECRET: ${{ secrets.TRACKER_MAP_SIGNING_KEY != '' }}
     permissions:
       contents: write
     steps:
@@ -31,11 +33,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # The key the releases are signed with. Without it nothing here means anything, so a miss fails the run.
-      - uses: actions/cache/restore@v4
+      - name: Fetch the signing key from the cache
+        if: env.KEY_IS_SECRET != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: ~/tracker-map-keys/debug.keystore
           key: debug-keystore-v2
-          fail-on-cache-miss: true
+
+      - name: Get the signing key ready
+        env:
+          TRACKER_MAP_SIGNING_KEY: ${{ secrets.TRACKER_MAP_SIGNING_KEY }}
+        run: bash tools/signing/key.sh ready
 
       - name: Enable KVM
         run: |
@@ -45,7 +53,6 @@ jobs:
 
       - name: Build this branch, numbered as the next release
         run: |
-          export TRACKER_MAP_DEBUG_KEYSTORE=$HOME/tracker-map-keys/debug.keystore
           GITHUB_RUN_NUMBER=$NEXT ./gradlew --no-daemon :app:assembleFossDebug :testtraffic:assembleDebug
           cp app/build/outputs/apk/foss/debug/*.apk after.apk
 

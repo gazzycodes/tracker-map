@@ -4,7 +4,7 @@ name: Check
 
 on:
   push:
-    branches-ignore: [main, "measure-*"]
+    branches-ignore: [main, "measure-*", signing-key]
   workflow_dispatch:
 
 concurrency:

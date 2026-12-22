@@ -19,6 +19,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      KEY_IS_SECRET: ${{ secrets.TRACKER_MAP_SIGNING_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,25 +31,21 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Keep the same debug signing key across builds, so a new build installs over the old one
-      # as an update instead of failing with "App not installed". The key is made on the first
-      # build and kept in the Actions cache. GitHub drops a cache that goes unused for 7 days;
-      # after that the next build gets a new key and the old app has to be uninstalled once.
-      - name: Reuse the debug signing key
-        uses: actions/cache@v4
+      # Every release is signed with the same key, so a new build installs over the old one as an update
+      # instead of failing with "App not installed". No key, or another key, stops the build: a new key is
+      # never made here (tools/signing/key.sh). The key is the repository secret TRACKER_MAP_SIGNING_KEY.
+      # Until that is set it comes from the Actions cache, which GitHub drops after 7 days without use.
+      - name: Fetch the signing key from the cache
+        if: env.KEY_IS_SECRET != 'true'
+        uses: actions/cache/restore@v4
         with:
           path: ~/tracker-map-keys/debug.keystore
           key: debug-keystore-v2
 
-      - name: Make the debug signing key if the cache had none
-        run: |
-          mkdir -p ~/tracker-map-keys
-          if [ ! -f ~/tracker-map-keys/debug.keystore ]; then
-            keytool -genkeypair -keystore ~/tracker-map-keys/debug.keystore -storepass android \
-              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          echo "TRACKER_MAP_DEBUG_KEYSTORE=$HOME/tracker-map-keys/debug.keystore" >> "$GITHUB_ENV"
+      - name: Get the signing key ready
+        env:
+          TRACKER_MAP_SIGNING_KEY: ${{ secrets.TRACKER_MAP_SIGNING_KEY }}
+        run: bash tools/signing/key.sh ready
 
       - name: Unit tests (core)
         run: ./gradlew --no-daemon :core:test
@@ -60,6 +58,9 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/foss/debug/*.apk "out/TrackerMap-${{ github.run_number }}.apk"
           ls -la out
+
+      - name: Check that it installs over the released builds
+        run: bash tools/signing/key.sh apk "out/TrackerMap-${{ github.run_number }}.apk"
 
       - uses: actions/upload-artifact@v4
         with:
