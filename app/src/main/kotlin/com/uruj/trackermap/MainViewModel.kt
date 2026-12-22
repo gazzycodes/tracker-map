@@ -405,7 +405,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
         val now = System.currentTimeMillis()
         val z = zone
         // By calendar, not by 24 hours: days are 23 or 25 hours long when clocks change.
-        val day = HistoryTotals.day(now, z).plusDays(receiptDay.toLong()).atStartOfDay(z).toInstant().toEpochMilli()
+        val today = HistoryTotals.day(now, z)
+        val first = HistoryTotals.day(db.firstFlowAt() ?: now, z)
+        // Quick taps on "Day before" can run ahead of what is on screen: never past the first day there is.
+        receiptDay = receiptDay.coerceIn(minOf(0, java.time.temporal.ChronoUnit.DAYS.between(today, first).toInt()), 0)
+        val day = today.plusDays(receiptDay.toLong()).atStartOfDay(z).toInstant().toEpochMilli()
         val r = graph.analyzer.receipt(day)
         _receipt.value = ReceiptState(r, weeklyText(now), hasEarlier = (db.firstFlowAt() ?: now) < day, hasLater = receiptDay < 0)
     }

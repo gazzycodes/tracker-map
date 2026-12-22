@@ -67,12 +67,14 @@ object Backup {
             put("look", p.look)
         })
         val zone = ZoneId.systemDefault()
-        val days = HistoryTotals.merge(db.keptTotals(), HistoryTotals.byDay(db.quarterTotals(0, Long.MAX_VALUE), zone))
+        val (days, reached) = db.atOneMoment {
+            HistoryTotals.merge(db.keptTotals(), HistoryTotals.byDay(db.quarterTotals(0, Long.MAX_VALUE), zone)) to SEEN.map { (key, kind) -> key to db.allSeen(kind, zone) }
+        }
         o.put("totals", JSONObject().apply {
             put("days", JSONObject().apply {
                 for ((d, t) in days.toSortedMap()) put(d.toString(), JSONArray(listOf(t.connections, t.trackers, t.blocked, t.bytes, t.mobileBytes)))
             })
-            for ((key, kind) in SEEN) put(key, JSONObject().apply { for ((v, d) in db.allSeen(kind, zone).toSortedMap()) put(v, d.toString()) })
+            for ((key, values) in reached) put(key, JSONObject().apply { for ((v, d) in values.toSortedMap()) put(v, d.toString()) })
         })
         return o.toString(2)
     }

@@ -95,7 +95,8 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 fun Stat(value: Long, label: String, modifier: Modifier = Modifier, color: Color = Palette.Text, format: (Long) -> String = { Format.count(it) }) {
     val shown by animateFloatAsState(value.toFloat(), tween(280), label = "stat")
     Column(modifier) {
-        FitText(format(shown.toLong()), Type.Number.copy(color = color, fontSize = 24.sp), smallest = 10f)
+        // The exact number once it has settled: a Float can't hold every digit of a very big one.
+        FitText(format(if (shown == value.toFloat()) value else shown.toLong()), Type.Number.copy(color = color, fontSize = 24.sp), smallest = 10f)
         FitText(label, Type.Label.copy(letterSpacing = 0.4.sp), smallest = 8f)
     }
 }

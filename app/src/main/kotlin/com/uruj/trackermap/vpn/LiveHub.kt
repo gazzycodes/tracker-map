@@ -71,6 +71,7 @@ class LiveHub {
 
     private val arcWeights = HashMap<String, Pair<Arc, Float>>()
 
+    @Synchronized
     fun setStatus(s: VpnStatus, error: String? = null) {
         state.value = state.value.copy(status = s, error = error, version = state.value.version + 1)
     }
@@ -104,6 +105,7 @@ class LiveHub {
         state.value = s.copy(today = today, version = s.version + 1)
     }
 
+    @Synchronized
     fun clearFeed() { state.value = state.value.copy(feed = emptyList(), arcs = emptyList()) }
 
     companion object {

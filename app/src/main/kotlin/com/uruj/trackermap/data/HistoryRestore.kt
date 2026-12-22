@@ -24,17 +24,8 @@ object HistoryRestore {
         pm: PackageManager,
         keepFromMs: Long,
         nowMs: Long,
-    ): Result = db.importingHistory(java.time.ZoneId.systemDefault()) { read(reader, cols, db, intel, pm, keepFromMs, nowMs) }
-
-    private fun read(
-        reader: BufferedReader,
-        cols: Map<String, Int>,
-        db: Db,
-        intel: Intel,
-        pm: PackageManager,
-        keepFromMs: Long,
-        nowMs: Long,
     ): Result {
+        val zone = java.time.ZoneId.systemDefault()
         val rows = ArrayList<HistoryCsv.Row>()
         var damaged = 0
         var tooOld = 0
@@ -61,7 +52,7 @@ object HistoryRestore {
         val seenContacts = HashSet<String>()
         fun flush() {
             if (batch.isEmpty()) return
-            db.saveFlows(batch, List(batch.size) { "restored" })
+            db.restoreFlows(batch, zone)
             batch.clear()
         }
         // Oldest first, so each app's first contact with a domain gets the earliest time.

@@ -319,20 +319,25 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
         return out
     }
 
-    /** Runs [importRows] and then takes what it put back out of the permanent rows, so a restored day isn't counted twice. */
-    fun <T> importingHistory(zone: ZoneId, importRows: () -> T): T {
-        val r = inTransaction {
+    /**
+     * Saves connections that an import brings back. Their day may already be in the permanent rows, from before they were
+     * removed: those rows give up as much in the same transaction, so a restored day isn't counted twice.
+     * One batch at a time, so that monitoring can go on saving new connections in between.
+     */
+    fun restoreFlows(flows: List<Flow>, zone: ZoneId) {
+        inTransaction {
+            saveFlows(flows, List(flows.size) { "restored" })
             val kept = keptTotals()
-            if (kept.isEmpty()) return@inTransaction importRows()
-            val before = HistoryTotals.merge(kept, HistoryTotals.byDay(quarterTotals(0, Long.MAX_VALUE), zone))
-            importRows().also {
-                val stored = HistoryTotals.byDay(quarterTotals(0, Long.MAX_VALUE), zone)
-                for (d in kept.keys) putKept(d, HistoryTotals.keptAfterImport(before.getValue(d), stored[d] ?: Totals()))
-            }
+            if (kept.isEmpty()) return@inTransaction
+            val back = HashMap<LocalDate, Totals>()
+            for (f in flows) if (!f.neverUsed) back.merge(HistoryTotals.day(f.startMs, zone), Totals.of(f), Totals::plus)
+            for ((d, t) in back) kept[d]?.let { putKept(d, HistoryTotals.keptAfterImport(it, t)) }
         }
         historyChanged()
-        return r
     }
+
+    /** Reads several things as they were at one moment, with nothing removed or added in between. */
+    fun <T> atOneMoment(read: () -> T): T = inTransaction(read)
 
     /** Takes in the daily totals of a backup file. Reading the same file again, or one from this phone, changes nothing. */
     fun mergeTotals(days: Map<LocalDate, Totals>, seen: Map<String, Map<String, LocalDate>>, zone: ZoneId) {
@@ -416,9 +421,13 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
             return d to com.uruj.trackermap.core.intel.FirstParty.isTracker(pkg, d)
         }
         var lastId = 0L
+        // What each company was called before and is called now, to rename it in the permanent list too.
+        val oldNames = HashMap<Long, String>()
+        val renamed = HashMap<String, HashSet<String?>>()
         while (true) {
-            val rows = db.query("flows", arrayOf("id", "pkg", "host", "ip"), "id>?", arrayOf(lastId.toString()), null, null, "id", "2000").use { c ->
-                c.list { Triple(it.getLong(0), it.str(1), it.str(2) to it.str(3)) }
+            oldNames.clear()
+            val rows = db.query("flows", arrayOf("id", "pkg", "host", "ip", "owner"), "id>?", arrayOf(lastId.toString()), null, null, "id", "2000").use { c ->
+                c.list { r -> r.str(4)?.let { oldNames[r.getLong(0)] = it }; Triple(r.getLong(0), r.str(1), r.str(2) to r.str(3)) }
             }
             if (rows.isEmpty()) break
             db.beginTransaction()
@@ -430,12 +439,23 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
                         put("category", d.category); put("tracker", tracker.int)
                     }
                     db.update("flows", cv, "id=?", arrayOf(id.toString()))
+                    oldNames[id]?.let { renamed.getOrPut(it) { HashSet() } += d.owner }
                 }
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
             }
             lastId = rows.last().first
+        }
+        inTransaction {
+            for ((old, now) in renamed) {
+                // Only when every connection agrees: a name that now means two companies says nothing about older ones.
+                val new = now.singleOrNull() ?: continue
+                if (new == old) continue
+                val last = db.rawQuery("SELECT last_day FROM seen WHERE kind = ? AND value = ?", arrayOf(SEEN_COMPANY, old)).use { if (it.moveToFirst()) it.getString(0) else null } ?: continue
+                runCatching { LocalDate.parse(last) }.getOrNull()?.let { putSeen(SEEN_COMPANY, new, it) }
+                db.delete("seen", "kind = ? AND value = ?", arrayOf(SEEN_COMPANY, old))
+            }
         }
         historyChanged()
         val contacts = db.query("contacts", arrayOf("pkg", "domain"), null, null, null, null, null).use { c ->

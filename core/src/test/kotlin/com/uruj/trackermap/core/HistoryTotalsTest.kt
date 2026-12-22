@@ -53,7 +53,7 @@ class HistoryTotalsTest {
         kept = HistoryTotals.keptAfterImport(kept, still)
         assertEquals(full, kept + still)
         kept = HistoryTotals.keptAfterBackup(kept, still, full)
-        kept = HistoryTotals.keptAfterImport(kept + still, still)
+        kept = HistoryTotals.keptAfterImport(kept, Totals()) // every row is already here, so none comes back
         assertEquals(full, kept + still)
         // The other order.
         var k2 = HistoryTotals.keptAfterImport(Totals(), still)

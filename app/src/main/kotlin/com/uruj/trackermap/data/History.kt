@@ -22,7 +22,7 @@ class History(private val db: Db) {
         val p = past?.takeIf {
             // A connection that started before midnight can still be running after it, so yesterday settles a little later.
             it.today == today && it.zone == zone && it.version == version && nowMs - it.atMs in 0..REUSE_MS
-        } ?: Past(today, zone, version, nowMs, HistoryTotals.merge(db.keptTotals(), HistoryTotals.byDay(db.quarterTotals(0, todayMs), zone)))
+        } ?: Past(today, zone, version, nowMs, db.atOneMoment { HistoryTotals.merge(db.keptTotals(), HistoryTotals.byDay(db.quarterTotals(0, todayMs), zone)) })
             .also { past = it }
         return HistoryTotals.merge(p.days, HistoryTotals.byDay(db.quarterTotals(todayMs, Long.MAX_VALUE), zone))
     }

@@ -1294,6 +1294,22 @@ class E2eTest {
         } finally { dropPast("p.periods.test") }
     }
 
+    @Test fun t42_keepsUpdatingAfterTheScreenTurns() {
+        // Turning the phone makes a new activity; the numbers on Pulse must go on counting in it.
+        H.ensureOn()
+        H.launch(); tab("Pulse")
+        try {
+            H.device.setOrientationLeft(); Thread.sleep(2_500)
+            H.device.setOrientationNatural(); Thread.sleep(2_500)
+            H.scrollToTop()
+            val label = Pattern.compile("([0-9]+) connections today\\. Opens the list\\.")
+            fun shown(): Int = runCatching { label.matcher(find(By.desc(label), "connections", 10_000).contentDescription).let { it.find(); it.group(1)!!.toInt() } }.getOrDefault(-1)
+            val before = shown()
+            traffic(basic, background = true, repeat = 3)
+            waitUntil("Pulse counts on after a turn (was $before)", 30_000) { shown() > before }
+        } finally { H.device.unfreezeRotation() }
+    }
+
     private fun frames(): Int = Regex("Total frames rendered: (\\d+)").find(sh("dumpsys gfxinfo ${H.pkg}"))?.groupValues?.get(1)?.toInt() ?: -1
 
     @Test fun t41_nothingMovesWhenNobodyLooks() {

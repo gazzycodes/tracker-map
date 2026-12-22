@@ -91,7 +91,7 @@ private fun Chart(h: HistoryUi) {
     Spacer(Modifier.size(6.dp))
     Canvas(
         Modifier.fillMaxWidth().height(94.dp + with(LocalDensity.current) { 34.sp.toDp() })
-            .pointerInput(h.bars.size) { detectTapGestures { p -> picked = (p.x / (size.width / h.bars.size)).toInt().coerceIn(0, h.bars.lastIndex) } }
+            .pointerInput(h.period, h.bars.size) { detectTapGestures { p -> picked = (p.x / (size.width / h.bars.size)).toInt().coerceIn(0, h.bars.lastIndex) } }
             .semantics { contentDescription = "Connections: " + h.bars.filter { it.recorded }.joinToString("; ") { "${it.span}, ${it.connections}, ${it.trackers} to trackers" } },
     ) {
         val line = measurer.measure("0", small).size.height.toFloat()

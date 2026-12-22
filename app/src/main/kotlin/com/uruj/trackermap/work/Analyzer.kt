@@ -235,7 +235,9 @@ class Analyzer(private val graph: Graph) {
     }
 
     fun receipt(dayStartMs: Long): Receipt {
-        val flows = db.flows(dayStartMs, dayStartMs + DAY)
+        // To the next midnight by calendar: a day is 23 or 25 hours long when clocks change. Counted as Pulse counts.
+        val nextDay = Instant.ofEpochMilli(dayStartMs).atZone(zone).toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val flows = db.flows(dayStartMs, nextDay).filter { !it.neverUsed }
         val scores = flows.filter { it.packageName != null && !isSystem(it.packageName!!) }.groupBy { it.packageName!! }
             .map { (pkg, fs) -> Scores.app(graph.catalog[pkg], pkg, fs) }
         val label = LocalDate.ofEpochDay(Instant.ofEpochMilli(dayStartMs).atZone(zone).toLocalDate().toEpochDay())

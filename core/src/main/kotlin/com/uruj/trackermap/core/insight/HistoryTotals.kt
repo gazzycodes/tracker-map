@@ -32,6 +32,11 @@ data class Totals(
     fun atLeast(o: Totals) = Totals(
         maxOf(connections, o.connections), maxOf(trackers, o.trackers), maxOf(blocked, o.blocked), maxOf(bytes, o.bytes), maxOf(mobileBytes, o.mobileBytes),
     )
+
+    companion object {
+        fun of(f: com.uruj.trackermap.core.model.Flow) =
+            Totals(1, if (f.isTracker) 1 else 0, if (f.blocked) 1 else 0, f.bytes, if (f.net.isMobile) f.bytes else 0)
+    }
 }
 
 /** The stretches of time Pulse can add up. All of them end today. */
@@ -94,11 +99,10 @@ object HistoryTotals {
     }
 
     /**
-     * The kept row for a day after connections were put back by an import. [before] is the day's full total before the
-     * import and [stored] what its connections add up to now. Connections that come back were already in the total, so the
-     * kept row gives up that much; what is left is only what no stored connection shows.
+     * The kept row for a day after an import put [back] connections. They were already in the total, so the row gives up
+     * that much; what is left is only what no stored connection shows.
      */
-    fun keptAfterImport(before: Totals, stored: Totals): Totals = before - stored
+    fun keptAfterImport(kept: Totals, back: Totals): Totals = kept - back
 
     /**
      * The kept row for a day after reading [file]'s total for it from a backup. The same history can reach a phone more

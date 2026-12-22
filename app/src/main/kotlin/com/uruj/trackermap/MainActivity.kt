@@ -57,6 +57,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val model: MainViewModel = viewModel { MainViewModel(application) }
             vm = model
+            // After a rotation or a font size change this is a new activity with the old view model, which the old
+            // activity told to rest: wake it, since onStart has already gone by.
+            LaunchedEffect(model) { if (started) model.screenShown(true) }
             val onboarded by model.onboarded.collectAsStateWithLifecycle()
             val pulse by model.pulse.collectAsStateWithLifecycle()
             val apps by model.apps.collectAsStateWithLifecycle()
@@ -118,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
     /** False when animations are removed in Android's settings or battery saver is on: then only a touch moves anything. */
     private var motion by mutableStateOf(true)
+    private var started = false
     private val saverChanged = object : android.content.BroadcastReceiver() { override fun onReceive(c: android.content.Context, i: Intent) = readMotion() }
     private fun readMotion() {
         val scale = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
@@ -127,6 +131,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        started = true
         readMotion()
         registerReceiver(saverChanged, android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
         vm?.screenShown(true)
@@ -134,6 +139,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        started = false
         runCatching { unregisterReceiver(saverChanged) }
         vm?.screenShown(false)
     }
