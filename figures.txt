@@ -1,0 +1,15 @@
+== before | Pulse just opened | 15 s | frames 163 | processor 49.5% of one core (7.42 s)
+== before | Pulse left open | 30 s | frames 331 | processor 51.2% of one core (15.35 s)
+== before | Pulse left open, again | 30 s | frames 351 | processor 51.4% of one core (15.41 s)
+== before | Night left open | 20 s | frames 0 | processor 5.9% of one core (1.18 s)
+== before | app off screen, monitoring on | 30 s | frames 0 | processor 0.7% of one core (0.21 s)
+== before | app off screen, again | 30 s | frames 0 | processor 0.7% of one core (0.20 s)
+== the new build installed over before.apk without removing it
+== kept: 9432 connections over 61 days, database version 3 to 4, every day's totals the same
+== after | Pulse just opened | 15 s | frames 143 | processor 50.2% of one core (7.53 s)
+== after | Pulse left open | 30 s | frames 32 | processor 7.2% of one core (2.17 s)
+== after | Pulse left open, again | 30 s | frames 32 | processor 7.1% of one core (2.13 s)
+== after | Night left open | 20 s | frames 0 | processor 1.4% of one core (0.29 s)
+== after | app off screen, monitoring on | 30 s | frames 0 | processor 0.2% of one core (0.07 s)
+== after | app off screen, again | 30 s | frames 0 | processor 0.3% of one core (0.10 s)
+== kept: 10653 connections over 92 days, 1200 of them now in the permanent totals, oldest still stored 60.0 days
