@@ -11,6 +11,10 @@ stays in a database on the phone.
 | --- | --- | --- | --- |
 | ![Pulse](docs/screenshots/01-pulse.png) | ![App page](docs/screenshots/03-app-detail.png) | ![Night](docs/screenshots/04-night.png) | ![Alerts](docs/screenshots/05-alerts.png) |
 
+| Year so far | Light look | Geek look |
+| --- | --- | --- |
+| ![A year of totals](docs/screenshots/11-year.png) | ![Light](docs/screenshots/12-light.png) | ![Geek](docs/screenshots/13-geek.png) |
+
 More screenshots are in [docs/screenshots](docs/screenshots). They are drawn from the real app screens
 with made-up data, so they can trail the newest build a little.
 
@@ -43,19 +47,22 @@ Your blocks, settings and connection history can all come across.
 4. Set the battery and background settings again for the new app; Settings shows the steps for your phone.
 5. Uninstall the old Tracker Map when you no longer need its history.
 
+The same two files move everything to a new phone. From build 17 the **Export** file also carries your totals for
+every day so far, including days whose single connections are no longer kept.
+
 ## What it does
 
 | Screen | What you get |
 | --- | --- |
-| **Pulse** | A globe with live arcs to every country your phone talks to, today's mobile data and what it cost, connections, tracker share, companies and a phone privacy score. |
-| **Apps** | Every app ranked by data, trackers, screen-off upload or score, with a 24-hour sparkline. |
-| **App page** | Who the app talks to, company by company, with Block and Unblock for each; its servers; what each update added; and its own controls: block always, on mobile data or with the screen off, quarantine, a daily data limit, and mute its alerts. |
-| **Night** | A 24-hour dial of last night: what ran with the screen off, and which apps were busy in your quiet hours. |
-| **Alerts** | New trackers after an app update, uploads to unknown servers, screen-off bursts, data limits passed, possible spyware. Ignore one and you can Undo, or bring it back later from the Ignored list. |
+| **Pulse** | A globe with live arcs to every country your phone talks to, today's mobile data and what it cost, connections, tracker share, companies and a phone privacy score. Switch from Today to Week, Month, Year or All time for the totals so far and a chart. |
+| **Apps** | Every app ranked by data, trackers, screen-off upload or score, with a 24-hour sparkline, and a search. |
+| **App page** | Its own controls first: block always, on mobile data or with the screen off, quarantine, a daily data limit, and mute its alerts. Then who it talks to, company by company, with Block and Unblock for each; what each update added; and its servers. |
+| **Night** | A 24-hour dial of last night: what ran with the screen off, and which apps were busy in your quiet hours. What counts as night is set at the top. |
+| **Alerts** | New trackers after an app update, uploads to unknown servers, screen-off bursts, data limits passed, possible spyware. Ignore one and you can Undo, or bring it back later from the Ignored list. New servers have a list of their own. |
 | **Spyware scan** | Checks apps against known stalkerware and also looks at behaviour: hidden icon, accessibility or notification access, uploads with the screen off. |
 | **Receipt** | Your phone's day on one shareable card, plus a summary of the last 7 days. |
 | **Search** | Find any app, company or server anywhere in your history. |
-| **Settings** | Your data plan, blocking, notifications, keep running in the background, desktop view, and export and import of your blocks and settings. |
+| **Settings** | The look (Dark, Light or Geek), your data plan, blocking, notifications, keep running in the background, desktop view, and export and import of your blocks and settings. |
 
 ### Your data plan, anywhere
 
@@ -63,6 +70,18 @@ Pick **Per day** (like a 2 GB a day pack), **Per month** (with the day it starts
 your own currency. Turn on **My plan has unlimited 5G** and data used on 5G is shown on its own and left out of
 your limit and cost (this needs phone access, only to tell 5G from 4G). Wi-Fi, hotspots and roaming are always
 counted apart.
+
+### Totals since you started
+
+Single connections are kept for 90 days. What they add up to is kept for good: connections, connections to
+trackers, blocked connections, data, and which companies and countries were reached. A company or country counts
+once however often it was reached, so a year's figure isn't the sum of its months. Clear history removes the totals too.
+
+### Motion and battery
+
+The map turns for 20 seconds after you open Pulse and then rests; drag it to turn it yourself. A dot runs along a line
+when an app connects to that country. Nothing is drawn while the app is off screen, and nothing moves with
+Android's "Remove animations" or battery saver on.
 
 ## How it compares
 

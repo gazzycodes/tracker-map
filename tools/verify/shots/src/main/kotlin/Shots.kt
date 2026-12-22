@@ -116,7 +116,7 @@ fun main(args: Array<String>) {
             "${v.from.format(f)} to 22 Dec 2026", if (v.partial) "Your history starts on ${v.firstDay!!.format(f)} 2026." else null,
             v.bars.map { HistoryBarUi(it.label, if (it.from == it.to) it.from.format(f) else "${it.from.format(f)} to ${it.to.format(f)}", it.totals.connections, it.totals.trackers, it.totals.blocked, it.totals.bytes, it.recorded) })
     }
-    val top = listOf(TopAppUi("com.truecaller", "Truecaller", 412, 30, 12, 9_000_000), TopAppUi("in.startv.hotstar", "Hotstar", 96, 0, 7, 800_000_000), TopAppUi("com.whatsapp", "WhatsApp with a very long name indeed", 0, 0, 2, 120_000_000))
+    val top = listOf(TopAppUi("com.truecaller", "Truecaller", 412, 30, 12, 9_000_000), TopAppUi("in.startv.hotstar", "Hotstar", 96, 0, 7, 800_000_000), TopAppUi("com.whatsapp", "WhatsApp", 0, 0, 2, 120_000_000))
     val manyNight = night.copy(apps = night.apps + List(20) { NightAppUi("app$it", listOf("Swiggy", "Keep Notes", "Motorola software update", "Zepto", "Flipkart")[it % 5], 3_000L * it, 6_000L * it, it + 1, "8:46 PM to 2:52 AM") })
     val manyDetail = detail.copy(
         companies = detail.companies + List(9) { CompanyNode("Company $it", it % 3 == 0, null, 90_000, 9 - it, listOf("US"), "co$it", false) },
