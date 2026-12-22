@@ -45,6 +45,11 @@ class Graph(val context: Context) {
     @Volatile private var intelCache: Intel? = null
     val intelOrEmpty: Intel get() = intelCache ?: Intel.EMPTY
 
+    private val appsReady = CompletableDeferred<Unit>()
+    /** True once the names of the installed apps and the offline data are in, a moment after the app starts. */
+    val namesReady: Boolean get() = appsReady.isCompleted && intelReady.isCompleted
+    suspend fun awaitNames() { intelReady.await(); appsReady.await() }
+
     init {
         scope.launch(Dispatchers.IO) {
             // A failed load must never leave the app without company and country data for good:
@@ -67,7 +72,7 @@ class Graph(val context: Context) {
                     .onFailure { e -> android.util.Log.e("TrackerMap", "could not update history", e) }
             }
         }
-        scope.launch(Dispatchers.IO) { catalog.refresh() }
+        scope.launch(Dispatchers.IO) { try { catalog.refresh() } finally { appsReady.complete(Unit) } }
         scope.launch {
             settings.prefs.map { Triple(it.blockTrackers, it.quarantineNewApps, it.unlimited5g) }.distinctUntilChanged().drop(1).collect { notifyRulesChanged() }
         }

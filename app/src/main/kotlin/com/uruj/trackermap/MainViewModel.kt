@@ -153,8 +153,11 @@ class MainViewModel(private val app: Application) : ViewModel(), UiActions {
             // these read days of history, which would cost battery for nothing.
             onScreen.collectLatest { on ->
                 while (on && isActive) {
+                    // Right after a start the counters are here before the apps' names are: show them, and go round again
+                    // the moment the names arrive rather than leaving raw app IDs up for 15 seconds.
+                    val named = graph.namesReady
                     runCatching { refreshSlow() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
-                    delay(15_000)
+                    if (named) delay(15_000) else kotlinx.coroutines.withTimeoutOrNull(15_000) { graph.awaitNames() }
                 }
             }
         }
