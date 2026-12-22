@@ -64,6 +64,8 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalDensity
 import com.uruj.trackermap.ui.components.FitText
@@ -126,8 +128,18 @@ private fun Pages(s: Screens, actions: UiActions, nav: Nav) {
         if (detail != null) SideEffect { lastDetail.value = detail }
         val lastToday = remember { mutableStateOf(s.today) }
         if (s.today.kind != null) SideEffect { lastToday.value = s.today }
+        val page = if (detail != null) "detail" else if (s.today.kind != null) "today" else if (nav.tab == Tab.MORE) nav.tab.name + nav.more.name else nav.tab.name
+        // Going back from an app's page finds the list where it was left. A page that was closed starts at its top next time.
+        val places = rememberSaveableStateHolder()
+        LaunchedEffect(page) {
+            if (page != "detail") {
+                places.removeState("detail")
+                if (page != "today") places.removeState("today")
+                for (m in MorePage.entries) if (m != MorePage.MENU && page != Tab.MORE.name + m.name) places.removeState(Tab.MORE.name + m.name)
+            }
+        }
         AnimatedContent(
-            targetState = if (detail != null) "detail" else if (s.today.kind != null) "today" else s.let { nav.tab.name + nav.more.name },
+            targetState = page,
             // A page that opens on top comes in from the side and leaves the same way; tabs just change.
             transitionSpec = {
                 val deep = depth(targetState) - depth(initialState)
@@ -137,23 +149,25 @@ private fun Pages(s: Screens, actions: UiActions, nav: Nav) {
             }, label = "screen",
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
         ) { key ->
-            val shown = detail ?: lastDetail.value
-            val tab = Tab.entries.firstOrNull { key.startsWith(it.name) } ?: nav.tab
-            if (key == "detail" && shown != null) {
-                AppDetailScreen(shown, actions, pad)
-            } else if (key == "today") {
-                TodayScreen(if (s.today.kind != null) s.today else lastToday.value, actions, pad)
-            } else when (tab) {
-                Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, onOpenApps = { nav.tab = Tab.APPS }, contentPadding = pad, history = s.history)
-                Tab.APPS -> AppsScreen(s.apps, s.sort, s.showSystem, actions, pad) { nav.searchFromApps() }
-                Tab.NIGHT -> NightScreen(s.night, actions, pad)
-                Tab.ALERTS -> AlertsScreen(s.alerts, s.contacts, s.dismissed, actions, pad)
-                Tab.MORE -> when (MorePage.entries.firstOrNull { it.name == key.removePrefix(tab.name) } ?: nav.more) {
-                    MorePage.MENU -> MoreMenu({ nav.more = it }, pad)
-                    MorePage.SCAN -> ScanScreen(s.scan, actions, { nav.more = MorePage.MENU }, pad)
-                    MorePage.RECEIPT -> ReceiptScreen(s.receipt, actions, { nav.more = MorePage.MENU }, pad)
-                    MorePage.SETTINGS -> SettingsScreen(s.settings, actions, { nav.more = MorePage.MENU }, pad)
-                    MorePage.SEARCH -> SearchScreen(s.search, actions, { nav.leaveMorePage() }, pad)
+            places.SaveableStateProvider(key) {
+                val shown = detail ?: lastDetail.value
+                val tab = Tab.entries.firstOrNull { key.startsWith(it.name) } ?: nav.tab
+                if (key == "detail" && shown != null) {
+                    AppDetailScreen(shown, actions, pad)
+                } else if (key == "today") {
+                    TodayScreen(if (s.today.kind != null) s.today else lastToday.value, actions, pad)
+                } else when (tab) {
+                    Tab.PULSE -> PulseScreen(s.pulse, actions, onOpenAlerts = { nav.tab = Tab.ALERTS }, onOpenApps = { nav.tab = Tab.APPS }, contentPadding = pad, history = s.history)
+                    Tab.APPS -> AppsScreen(s.apps, s.sort, s.showSystem, actions, pad) { nav.searchFromApps() }
+                    Tab.NIGHT -> NightScreen(s.night, actions, pad)
+                    Tab.ALERTS -> AlertsScreen(s.alerts, s.contacts, s.dismissed, actions, pad)
+                    Tab.MORE -> when (MorePage.entries.firstOrNull { it.name == key.removePrefix(tab.name) } ?: nav.more) {
+                        MorePage.MENU -> MoreMenu({ nav.more = it }, pad)
+                        MorePage.SCAN -> ScanScreen(s.scan, actions, { nav.more = MorePage.MENU }, pad)
+                        MorePage.RECEIPT -> ReceiptScreen(s.receipt, actions, { nav.more = MorePage.MENU }, pad)
+                        MorePage.SETTINGS -> SettingsScreen(s.settings, actions, { nav.more = MorePage.MENU }, pad)
+                        MorePage.SEARCH -> SearchScreen(s.search, actions, { nav.leaveMorePage() }, pad)
+                    }
                 }
             }
         }

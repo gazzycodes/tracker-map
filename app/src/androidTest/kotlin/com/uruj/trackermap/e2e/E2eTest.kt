@@ -1043,7 +1043,8 @@ class E2eTest {
         row.click(); H.device.waitForIdle(2_000)
         find("Who it talks to", 10_000)
         H.device.pressBack()
-        find("Top apps today", 10_000)
+        // Back to the same place in the list, with no scrolling to find it again.
+        find("Top apps today", 10_000, scroll = false)
         tap("See all")
         find("Most trackers", 10_000, scroll = false)
         find("Last 7 days", 10_000, scroll = false)
