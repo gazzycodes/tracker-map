@@ -175,7 +175,8 @@ private fun Dial(n: NightState) {
     val grow = drawIn(Unit)
     Canvas(Modifier.fillMaxSize()) {
         val c = Offset(size.width / 2, size.height / 2)
-        val outer = size.minDimension / 2 - 46f
+        // Room for the hour names outside the rim. In dp, so the middle is as wide on every screen.
+        val outer = size.minDimension / 2 - 17.dp.toPx()
         val inner = outer * 0.46f
         val span = outer - inner
         // Quiet hours: a faint wedge and a bright rim just outside the spokes.
@@ -185,8 +186,8 @@ private fun Dial(n: NightState) {
             Palette.Amber.copy(alpha = 0.05f), start, sweep, false,
             topLeft = Offset(c.x - outer + span / 2, c.y - outer + span / 2), size = Size((outer - span / 2) * 2, (outer - span / 2) * 2), style = Stroke(span),
         )
-        val rim = outer + 6f
-        drawArc(Palette.Amber.copy(alpha = 0.7f), start, sweep, false, topLeft = Offset(c.x - rim, c.y - rim), size = Size(rim * 2, rim * 2), style = Stroke(5f, cap = StrokeCap.Round))
+        val rim = outer + 2.dp.toPx()
+        drawArc(Palette.Amber.copy(alpha = 0.7f), start, sweep, false, topLeft = Offset(c.x - rim, c.y - rim), size = Size(rim * 2, rim * 2), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
         drawCircle(Palette.Faint.copy(alpha = 0.6f), inner, c, style = Stroke(1f))
         val max = (n.hours.maxOfOrNull { it.screenOnBytes + it.screenOffBytes } ?: 0L).coerceAtLeast(1L).toFloat()
         for (h in n.hours) {
@@ -196,7 +197,7 @@ private fun Dial(n: NightState) {
             // Square root so a quiet hour still shows a nub next to a busy one.
             val len = span * 0.92f * sqrt(total / max) * grow
             val offLen = if (total > 0) len * (h.screenOffBytes / total) else 0f
-            val a = c + dir * (inner + 4f)
+            val a = c + dir * (inner + 1.5.dp.toPx())
             val mid = a + dir * (len - offLen)
             val end = a + dir * len
             val w = (outer * 0.035f).coerceAtLeast(4f)
@@ -209,7 +210,7 @@ private fun Dial(n: NightState) {
             val ang = Math.toRadians(-90.0 + k * 90)
             val d = Offset(cos(ang).toFloat(), sin(ang).toFloat())
             val m = measurer.measure(label, Type.Mono.copy(fontSize = 10.sp))
-            val p = c + d * (outer + 28f)
+            val p = c + d * (outer + 10.dp.toPx())
             drawText(m, topLeft = Offset(p.x - m.size.width / 2, p.y - m.size.height / 2))
         }
     }
