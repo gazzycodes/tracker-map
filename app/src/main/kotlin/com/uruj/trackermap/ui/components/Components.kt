@@ -90,6 +90,10 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = Type.Label, modifier = modifier.padding(top = 20.dp, bottom = 8.dp))
 }
 
+/** The caption under a number: "1 country", not "1 countries". */
+internal fun caption(value: Long, many: String): String =
+    if (value != 1L) many else when (many) { "connections" -> "connection"; "companies" -> "company"; "countries" -> "country"; else -> many }
+
 /** A number that eases to its new value, with a small caption under it. */
 @Composable
 fun Stat(value: Long, label: String, modifier: Modifier = Modifier, color: Color = Palette.Text, format: (Long) -> String = { Format.count(it) }) {
@@ -97,7 +101,7 @@ fun Stat(value: Long, label: String, modifier: Modifier = Modifier, color: Color
     Column(modifier) {
         // The exact number once it has settled: a Float can't hold every digit of a very big one.
         FitText(format(if (shown == value.toFloat()) value else shown.toLong()), Type.Number.copy(color = color, fontSize = 24.sp), smallest = 10f)
-        FitText(label, Type.Label.copy(letterSpacing = 0.4.sp), smallest = 8f)
+        FitText(caption(value, label), Type.Label.copy(letterSpacing = 0.4.sp), smallest = 8f)
     }
 }
 

@@ -900,7 +900,7 @@ class E2eTest {
         traffic(listOf(google, facebook), dns = listOf("app-measurement.com"))
         waitForFlows(since, "test connections saved") { it.isNotEmpty() }
         H.launch(); tab("Pulse")
-        fun tile(label: String) = Pattern.compile("[0-9]+ $label today\\. Opens the list\\.")
+        fun tile(label: String) = Pattern.compile("[0-9]+ ${label.replace("ies", "(ies|y)").replace("connections", "connections?")} today\\. Opens the list\\.")
         val tiles = listOf(
             Triple("connections", "Connections today", "connections to"),
             Triple("to trackers", "To trackers today", "tracker connections to"),
@@ -1290,7 +1290,7 @@ class E2eTest {
                 H.device.takeScreenshot(File(H.outDir, "review-period-bigtext.png"))
             } finally { sh("settings put system font_scale ${if (before.isEmpty() || before == "null") "1.0" else before}") }
             H.launch(); tab("Pulse"); H.scrollToTop(); tap("Today", start = true)
-            find(By.desc(Pattern.compile("[0-9]+ connections today\\. Opens the list\\.")), "today's tiles", 10_000)
+            find(By.desc(Pattern.compile("[0-9]+ connections? today\\. Opens the list\\.")), "today's tiles", 10_000)
         } finally { dropPast("p.periods.test") }
     }
 
@@ -1302,7 +1302,7 @@ class E2eTest {
             H.device.setOrientationLeft(); Thread.sleep(2_500)
             H.device.setOrientationNatural(); Thread.sleep(2_500)
             H.scrollToTop()
-            val label = Pattern.compile("([0-9]+) connections today\\. Opens the list\\.")
+            val label = Pattern.compile("([0-9]+) connections? today\\. Opens the list\\.")
             fun shown(): Int = runCatching { label.matcher(find(By.desc(label), "connections", 10_000).contentDescription).let { it.find(); it.group(1)!!.toInt() } }.getOrDefault(-1)
             val before = shown()
             traffic(basic, background = true, repeat = 3)

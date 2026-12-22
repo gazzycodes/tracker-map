@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.uruj.trackermap.ui.components.Ring
 import com.uruj.trackermap.ui.components.SectionLabel
 import com.uruj.trackermap.ui.components.Stat
+import com.uruj.trackermap.ui.components.caption
 import com.uruj.trackermap.ui.model.AlertUi
 import com.uruj.trackermap.ui.model.LiveEvent
 import com.uruj.trackermap.ui.model.PulseState
@@ -223,7 +224,7 @@ private fun StatTile(value: Long, label: String, kind: TodayKind, actions: UiAct
     Row(
         modifier.tap("Show the list") { actions.openToday(kind) }
             .background(Palette.Cyan.copy(alpha = 0.07f)).border(1.dp, Palette.Cyan.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
-            .semantics { contentDescription = "$value $label today. Opens the list." }
+            .semantics { contentDescription = "$value ${caption(value, label)} today. Opens the list." }
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
