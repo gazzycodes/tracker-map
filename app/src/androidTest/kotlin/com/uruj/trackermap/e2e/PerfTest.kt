@@ -53,6 +53,11 @@ class PerfTest {
             timed("app totals for a week", 8_000) { graph.db.appTotals(now - week) }.also { assertTrue(it.size >= 80) }
             timed("mobile data per app today", 3_000) { graph.db.mobileBytesByApp(now - 24 * 3600 * 1000) }
             timed("one app's history", 3_000) { graph.db.flows(now - week, pkg = apps[0]) }
+            val zone = java.time.ZoneId.systemDefault()
+            val history = com.uruj.trackermap.data.History(graph.db)
+            timed("all-time totals, first look", 6_000) { history.days(now, zone) }.also { assertTrue(it.values.sumOf { t -> t.connections } > 250_000) }
+            timed("all-time totals, again", 2_000) { history.days(now, zone) }
+            timed("companies and countries this year", 6_000) { listOf(com.uruj.trackermap.data.Db.SEEN_COMPANY, com.uruj.trackermap.data.Db.SEEN_COUNTRY).map { graph.db.distinctSince(it, java.time.LocalDate.now().minusYears(1), zone) } }
             timed("recent feed", 3_000) { graph.db.recentFlows(200) }
             timed("full analysis", 90_000) { graph.analyzer.run(full = true) }
             timed("spyware scan", 60_000) { graph.analyzer.scan() }

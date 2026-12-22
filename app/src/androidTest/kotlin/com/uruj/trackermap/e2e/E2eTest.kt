@@ -70,8 +70,22 @@ class E2eTest {
     private fun openDetail() {
         H.launch(app = TT)
         H.scrollToTop() // the same app's page keeps where it was left, as on a phone
-        // On a small screen the section is below the fold, as for a person.
-        find("Who it talks to", 10_000, scroll = true)
+        // The controls sit above every list on the page.
+        find("Block always", 10_000, start = true)
+    }
+
+    /** The app's page with the finer controls unfolded. */
+    private fun openControls() {
+        openDetail()
+        for (attempt in 1..4) {
+            find("More controls", 10_000)
+            if (H.has(By.text("Hide"))) return
+            val b = runCatching { H.device.findObject(By.text("Show"))?.visibleBounds }.getOrNull()
+            if (b == null || b.centerY() > H.device.displayHeight * 0.80) { H.nudgeUp(); continue }
+            H.device.click(b.centerX(), b.centerY())
+            if (H.device.wait(Until.hasObject(By.text("Hide")), 3_000)) return
+        }
+        throw AssertionError("More controls did not open")
     }
 
     private fun rulesFor(w: When) = graph.db.rules().any { !it.allow && (it.target as? Target.App)?.packageName == TT && it.whenever == w }
@@ -218,10 +232,10 @@ class E2eTest {
 
     @Test fun t05_quarantine() {
         H.ensureOn()
-        openDetail()
+        openControls()
         H.toggle("Quarantine", "quarantined") { TT in graph.db.quarantined() }
         expectBlocked("Quarantine")
-        openDetail()
+        openControls()
         H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
         expectAllowed("after quarantine")
     }
@@ -229,7 +243,7 @@ class E2eTest {
     @Test fun t06_blockOnMobileDataOnly() {
         H.ensureOn()
         val hasWifi = wifiAvailable()
-        openDetail()
+        openControls()
         H.toggle("Block on mobile data", "rule saved") { rulesFor(When.ON_MOBILE) }
         if (hasWifi) setWifi(false)
         if (H.net() == NetType.MOBILE) expectBlocked("Block on mobile data, on mobile")
@@ -237,7 +251,7 @@ class E2eTest {
             setWifi(true)
             expectAllowed("Block on mobile data, on Wi-Fi")
         }
-        openDetail()
+        openControls()
         H.toggle("Block on mobile data", "rule removed") { !rulesFor(When.ON_MOBILE) }
         expectAllowed("after removing the mobile rule")
     }
@@ -245,7 +259,7 @@ class E2eTest {
     @Test fun t07_dailyMobileDataLimit() {
         H.ensureOn()
         val hasWifi = wifiAvailable()
-        openDetail()
+        openControls()
         H.toggle("50 MB", "limit saved") { graph.db.budgets()[TT] == 50_000_000L }
         // Pretend it already used 60 MB of mobile data today.
         val now = System.currentTimeMillis()
@@ -255,14 +269,14 @@ class E2eTest {
         if (hasWifi) setWifi(false)
         if (H.net() == NetType.MOBILE) expectBlocked("over its daily mobile limit")
         if (hasWifi) { setWifi(true); expectAllowed("over the mobile limit but on Wi-Fi") }
-        openDetail()
+        openControls()
         H.toggle("None", "limit removed") { TT !in graph.db.budgets() }
         expectAllowed("after removing the limit")
     }
 
     @Test fun t08_blockWithTheScreenOff() {
         H.ensureOn()
-        openDetail()
+        openControls()
         H.toggle("Block with the screen off", "rule saved") { rulesFor(When.SCREEN_OFF) }
         sh("input keyevent KEYCODE_SLEEP")
         waitUntil("screen off", 10_000) { !H.device.isScreenOn }
@@ -273,7 +287,7 @@ class E2eTest {
             sh("input keyevent KEYCODE_WAKEUP"); sh("wm dismiss-keyguard"); Thread.sleep(1_500)
         }
         expectAllowed("screen back on", background = true)
-        openDetail()
+        openControls()
         H.toggle("Block with the screen off", "rule removed") { !rulesFor(When.SCREEN_OFF) }
     }
 
@@ -326,7 +340,7 @@ class E2eTest {
             waitUntil("new app quarantined", 30_000) { TT in graph.db.quarantined() }
             assertTrue("monitoring stopped after an install", H.vpnOn)
             expectBlocked("new app in quarantine")
-            openDetail()
+            openControls()
             H.toggle("Quarantine", "let out") { TT !in graph.db.quarantined() }
             expectAllowed("reinstalled app let out (new uid)")
         } finally {
@@ -516,10 +530,10 @@ class E2eTest {
             tab("Pulse")
             find("not counted", 15_000)
             // 2. "Block on mobile data" still covers 5G.
-            openDetail()
+            openControls()
             H.toggle("Block on mobile data", "rule saved") { rulesFor(When.ON_MOBILE) }
             expectBlocked("Block on mobile data, on 5G")
-            openDetail()
+            openControls()
             H.toggle("Block on mobile data", "rule removed") { !rulesFor(When.ON_MOBILE) }
             expectAllowed("after removing the mobile rule, on 5G")
             // 3. A daily limit ignores free 5G, and counts it again once the setting is off.
@@ -575,6 +589,8 @@ class E2eTest {
             H.launch(); tab("More"); tab("More"); tap("Settings")
             // The pill's own text exactly: "My plan has unlimited 5G" further down also says unlimited.
             H.scrollToTop()
+            H.tapExact("Plan") // the shortcut at the top of Settings
+            find("My data limit is", 10_000)
             H.click(By.text("Unlimited"))
             waitUntil("plan set to unlimited", 10_000) { graph.settings.now.planKind == com.uruj.trackermap.core.insight.PlanKind.UNLIMITED }
             H.launch(); tab("Pulse")
@@ -628,6 +644,14 @@ class E2eTest {
     private fun alertDismissed(key: String) = graph.db.alerts(500, includeDismissed = true).none { it.key == key } ||
         graph.db.alerts(500, onlyDismissed = true).any { it.key == key }
 
+    /** The app's page with every company showing, when it has more than fit unfolded. */
+    private fun openCompanies() {
+        openDetail()
+        find("Who it talks to", 10_000)
+        val companies = graph.db.flows(System.currentTimeMillis() - 7 * 86_400_000L, pkg = TT).map { it.owner }.distinct().size
+        if (companies > 6 && !H.has(By.text(Pattern.compile("Show fewer")))) runCatching { tap("Show all", start = true) }
+    }
+
     private fun companyRule() = graph.db.rules().any { !it.allow && it.forApp == TT && it.target is Target.Company }
 
     @Test fun t23_blockOneCompanyFromAnAppsPage() {
@@ -639,7 +663,7 @@ class E2eTest {
             fs.any { it.host == "graph.facebook.com" } && fs.any { it.host == "www.google.com" }
         }
         // On the app's page, block only Meta.
-        openDetail()
+        openCompanies()
         tapCompanyButton("Meta", "Block")
         waitUntil("Meta blocked for this app", 10_000) { companyRule() }
         Thread.sleep(1_000)
@@ -648,7 +672,7 @@ class E2eTest {
         assertTrue("Meta still reachable after blocking it: ${r.ok}", facebook !in r.ok)
         assertTrue("blocking Meta also cut off Google: ${r.failed}", google in r.ok)
         // Unblock it from the same row.
-        openDetail()
+        openCompanies()
         tapCompanyButton("Meta", "Unblock")
         waitUntil("Meta unblocked", 10_000) { !companyRule() }
         Thread.sleep(1_000)
@@ -667,7 +691,8 @@ class E2eTest {
                 System.currentTimeMillis() + 60_000, TT, title, "Made by the test.", listOf(com.uruj.trackermap.core.model.AlertAction.IGNORE),
             ),
         )
-        H.launch(); tab("Alerts")
+        H.launch(); tab("Alerts"); H.scrollToTop()
+        tap("To look at (")
         find(title, 25_000) // the list refreshes every 15 seconds
         tapOnRow(title, "Ignore")
         waitUntil("alert ignored", 5_000) { alertDismissed(key) }
@@ -748,6 +773,7 @@ class E2eTest {
         H.ensureOn()
         H.launch()
         for (t in listOf("Pulse", "Apps", "Night", "Alerts", "More")) { tab(t); Thread.sleep(1_500); H.device.takeScreenshot(File(H.outDir, "review-tab-$t.png")) }
+        tab("More"); // back to the menu if a page was left open
         tap("Settings"); Thread.sleep(1_500); H.device.takeScreenshot(File(H.outDir, "review-settings.png"))
         H.device.swipe(H.device.displayWidth / 2, H.device.displayHeight * 3 / 4, H.device.displayWidth / 2, H.device.displayHeight / 4, 30)
         Thread.sleep(800); H.device.takeScreenshot(File(H.outDir, "review-settings-2.png"))
@@ -758,8 +784,7 @@ class E2eTest {
         }
         waitUntil("setup finished", 5_000) { graph.settings.now.setupDone }
         H.answerSystemDialogs(2_000)
-        H.launch(); tab("Apps"); Thread.sleep(1_000)
-        H.device.findObjects(By.clickable(true)).getOrNull(6)?.click(); Thread.sleep(2_000)
+        openDetail(); Thread.sleep(1_500)
         H.device.takeScreenshot(File(H.outDir, "review-app-detail.png"))
     }
 
@@ -875,28 +900,29 @@ class E2eTest {
         traffic(listOf(google, facebook), dns = listOf("app-measurement.com"))
         waitForFlows(since, "test connections saved") { it.isNotEmpty() }
         H.launch(); tab("Pulse")
+        fun tile(label: String) = Pattern.compile("[0-9]+ $label today\\. Opens the list\\.")
         val tiles = listOf(
-            Triple("connections ›", "Connections today", "connections to"),
-            Triple("to trackers ›", "To trackers today", "tracker connections to"),
-            Triple("companies ›", "Companies today", "companies got data today"),
-            Triple("countries ›", "Countries today", "countries today"),
+            Triple("connections", "Connections today", "connections to"),
+            Triple("to trackers", "To trackers today", "tracker connections to"),
+            Triple("companies", "Companies today", "companies got data today"),
+            Triple("countries", "Countries today", "countries today"),
         )
-        for ((tile, title, headline) in tiles) {
-            tap(tile)
+        for ((label, title, headline) in tiles) {
+            H.tapDesc(tile(label))
             find(title, 10_000, scroll = false)
             find(headline, 15_000)
             H.device.pressBack()
-            find(tile, 10_000)
+            find(By.desc(tile(label)), label, 10_000)
         }
         // A row opens the app that made the connection, and back goes to the list, then to Pulse.
-        tap("connections ›")
+        H.tapDesc(tile("connections"))
         find("Connections today", 10_000, scroll = false)
         tap("graph.facebook.com", 15_000)
-        find("Who it talks to", 10_000)
+        find("Block always", 10_000)
         H.device.pressBack()
         find("Connections today", 10_000, scroll = false)
         H.device.pressBack()
-        find("connections ›", 10_000)
+        find(By.desc(tile("connections")), "connections", 10_000)
     }
 
     @Test fun t33_historyComesBackFromExportCsv() {
@@ -940,7 +966,7 @@ class E2eTest {
         H.log("== local discovery packets " + (if (viaTunnel) "went through the tunnel on this emulator" else "did not reach the tunnel on this emulator"))
         if (!viaTunnel) {
             // Some emulator networks route multicast straight out of the network card, past the VPN; a real phone
-            // (Spotify and Android's own discovery on Gazzy's Moto) sends it through the tunnel. Log the route, then
+            // (Spotify and Android's own discovery, seen on a Moto) sends it through the tunnel. Log the route, then
             // hand the recorder the same flows the engine reports for such packets (the engine side is a unit test).
             H.sh("ip rule"); H.sh("ip route get 239.255.255.250 uid ${H.ttUid}"); H.sh("ip route get 224.0.0.251 uid ${H.ttUid}")
             val rec = com.uruj.trackermap.vpn.TrackerVpnService.recorderForTests() ?: error("monitoring not running")
@@ -1018,7 +1044,7 @@ class E2eTest {
         find("Who it talks to", 10_000)
         H.device.pressBack()
         find("Top apps today", 10_000)
-        tap("See all ›")
+        tap("See all")
         find("Most trackers", 10_000, scroll = false)
         find("Last 7 days", 10_000, scroll = false)
         tab("Pulse")
@@ -1038,6 +1064,264 @@ class E2eTest {
         } finally {
             sh("settings put system font_scale ${if (before.isEmpty() || before == "null") "1.0" else before}")
         }
+    }
+
+    /** A connection of the helper app at [atMs], for tests that need history. */
+    private fun past(atMs: Long, host: String, pkg: String = TT, owner: String = "Test", cc: String? = "US", tracker: Boolean = false, blocked: Boolean = false,
+        up: Long = 1_000, down: Long = 9_000, net: NetType = NetType.WIFI, screenOn: Boolean = true) =
+        Flow(0, 10_000, pkg, atMs, atMs + 1_000, host, "192.0.2.9", 443, 6, cc, 0, owner, null, null, tracker, up, down, screenOn, net, blocked)
+
+    private fun dropPast(hostLike: String) {
+        graph.db.writableDatabase.delete("flows", "host LIKE ?", arrayOf(hostLike)); graph.db.historyVersion.incrementAndGet()
+    }
+
+    @Test fun t36_nightSettingsStayAboveALongList() {
+        H.ensureOn()
+        val before = graph.settings.now
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.ZonedDateTime.now(zone)
+        val night = (if (now.hour < 5) now.toLocalDate().minusDays(1) else now.toLocalDate()).atTime(3, 0).atZone(zone).toInstant().toEpochMilli()
+        try {
+            graph.settings.update { it.copy(nightAuto = false, quietFromHour = 1, quietToHour = 5) }
+            graph.db.saveFlows((1..12).map { past(night + it * 60_000L, "night$it.long-list.test", pkg = "com.example.night$it", screenOn = false, up = it * 10_000L) }, List(12) { null })
+            H.launch(); tab("Night"); H.scrollToTop()
+            // On screen without scrolling, however many apps were busy.
+            find("When is night?", 10_000, scroll = false)
+            val y = find("When is night?", scroll = false).visibleBounds.top
+            assertTrue("night settings start $y px down a ${H.device.displayHeight} px screen", y < H.device.displayHeight / 3)
+            H.tapExact("Change")
+            find("Follow my sleep", 5_000, scroll = false)
+            H.toggle("Follow my sleep", "following sleep") { graph.settings.now.nightAuto }
+            H.toggle("Follow my sleep", "set hours again") { !graph.settings.now.nightAuto }
+            H.toggle("11 PM", "night starts at 11 PM") { graph.settings.now.quietFromHour == 23 }
+            H.toggle("6 AM", "night ends at 6 AM") { graph.settings.now.quietToHour == 6 }
+            H.device.takeScreenshot(File(H.outDir, "review-night-open.png"))
+            H.scrollToTop(); H.tapExact("Done")
+            waitUntil("choices folded away", 5_000) { !H.has(By.textContains("Follow my sleep")) }
+            // The list shows its first apps and one button for the rest.
+            tap("Show all", 25_000, start = true) // worked out again every 15 seconds
+            find("Show fewer", 15_000)
+        } finally {
+            dropPast("%.long-list.test")
+            graph.settings.update { it.copy(nightAuto = before.nightAuto, quietFromHour = before.quietFromHour, quietToHour = before.quietToHour) }
+        }
+    }
+
+    /** How bright the picture is on average, 0 to 1, over its top strip (status bar and page background). */
+    private fun brightness(b: android.graphics.Bitmap, fromY: Int, toY: Int): Double {
+        val soft = b.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        var sum = 0.0; var n = 0
+        for (y in fromY until toY step 3) for (x in 0 until soft.width step 7) {
+            val c = soft.getPixel(x, y)
+            sum += (android.graphics.Color.red(c) + android.graphics.Color.green(c) + android.graphics.Color.blue(c)) / 765.0; n++
+        }
+        return sum / n.coerceAtLeast(1)
+    }
+
+    @Test fun t37_looksFollowEverywhereAndStay() {
+        H.ensureOn()
+        val receipt = com.uruj.trackermap.core.insight.Receipt(
+            dateLabel = "Mon 14 Dec", connections = 6220, appsOnline = 41, trackerConnections = 205, blocked = 24, companies = 50, countries = 12,
+            topCompanies = listOf(com.uruj.trackermap.core.insight.Ranked("Google", 2740), com.uruj.trackermap.core.insight.Ranked("Amazon AWS", 892)), topCountries = emptyList(),
+            topTrackerApp = com.uruj.trackermap.core.insight.Ranked("Strava", 40), nightConnections = 312,
+            mobileBytes = 1_200_000_000, mobileCost = 0.0, totalBytes = 3_000_000_000, phoneScore = 90,
+        )
+        try {
+            for (look in listOf("Light", "Geek", "Dark")) {
+                H.launch(); tab("More"); tab("More"); tap("Settings"); H.scrollToTop()
+                H.toggle(look, "$look look picked") { graph.settings.now.look == look.uppercase() }
+                val saved = com.uruj.trackermap.data.Settings(H.ctx).now.look
+                assertEquals("the look isn't saved for the next start", look.uppercase(), saved)
+                for (t in listOf("Pulse", "Apps", "Night", "Alerts", "More")) {
+                    tab(t); if (t == "Pulse") H.scrollToTop(); Thread.sleep(1_000)
+                    val shot = H.instr.uiAutomation.takeScreenshot()
+                    val light = brightness(shot, 0, shot.height / 30)
+                    if (look == "Light") assertTrue("$t is dark in the Light look ($light)", light > 0.75) else assertTrue("$t is bright in the $look look ($light)", light < 0.25)
+                    if (look != "Dark") File(H.outDir, "review-${look.lowercase()}-$t.png").outputStream().use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                // The picture people share follows too.
+                val card = com.uruj.trackermap.share.Share.receiptBitmap(receipt)
+                val b = brightness(card, 10, 60)
+                if (look == "Light") assertTrue("share card is dark in Light ($b)", b > 0.75) else assertTrue("share card is bright in $look ($b)", b < 0.25)
+                if (look != "Dark") File(H.outDir, "review-card-${look.lowercase()}.png").outputStream().use { card.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        } finally {
+            graph.settings.update { it.copy(look = "DARK") }
+        }
+    }
+
+    /** The app's database code on a file of its own, so history tests can prune, clear and upgrade without touching the app's. */
+    private class Elsewhere(base: android.content.Context, private val prefix: String) : android.content.ContextWrapper(base) {
+        override fun getDatabasePath(name: String): File = baseContext.getDatabasePath(prefix + name)
+        override fun getApplicationContext(): android.content.Context = this
+    }
+
+    private fun freshDb(name: String): com.uruj.trackermap.data.Db {
+        H.ctx.deleteDatabase("$name-trackermap.db")
+        return com.uruj.trackermap.data.Db(Elsewhere(H.ctx, "$name-"))
+    }
+
+    private val zone get() = java.time.ZoneId.systemDefault()
+    private fun allDays(db: com.uruj.trackermap.data.Db) = com.uruj.trackermap.core.insight.HistoryTotals.merge(
+        db.keptTotals(), com.uruj.trackermap.core.insight.HistoryTotals.byDay(db.quarterTotals(0, Long.MAX_VALUE), zone))
+    private fun reached(db: com.uruj.trackermap.data.Db, now: Long): List<Int> {
+        val today = com.uruj.trackermap.core.insight.HistoryTotals.day(now, zone)
+        return listOf(0L, 6, 29, 200, 2_000).flatMap { d -> com.uruj.trackermap.data.Db.run { listOf(SEEN_COMPANY, SEEN_COUNTRY) }.map { db.distinctSince(it, today.minusDays(d), zone) } }
+    }
+
+    /** 200 days of made-up history: every day a few connections, companies that come and go, local network and unused ones in between. */
+    private fun fillYear(db: com.uruj.trackermap.data.Db, now: Long): List<Flow> {
+        val rnd = java.util.Random(5)
+        val fs = (0 until 6_000).map { i ->
+            val at = now - (rnd.nextDouble() * 200 * 86_400_000L).toLong()
+            val local = i % 40 == 0
+            past(at, "h${rnd.nextInt(300)}.year.test", pkg = "com.example.y${rnd.nextInt(9)}", owner = if (local) com.uruj.trackermap.core.intel.LocalNet.OWNER else "Company ${rnd.nextInt(25) + (now - at) / 86_400_000L / 20}",
+                cc = if (local) null else listOf("US", "IN", "IE", "SG", "DE", "JP", "BR")[rnd.nextInt(7)], tracker = !local && i % 3 == 0, blocked = i % 11 == 0,
+                up = rnd.nextInt(5_000).toLong(), down = rnd.nextInt(90_000).toLong(), net = listOf(NetType.WIFI, NetType.MOBILE, NetType.MOBILE_5G)[rnd.nextInt(3)])
+                .let { if (local) it.copy(category = com.uruj.trackermap.core.intel.LocalNet.CATEGORY) else if (i % 97 == 0) it.copy(host = null, bytesUp = 0, blocked = false) else it }
+        }
+        db.saveFlows(fs, List(fs.size) { null })
+        return fs
+    }
+
+    @Test fun t38_totalsOutliveTheConnections() {
+        val db = freshDb("totals")
+        try {
+            val now = System.currentTimeMillis()
+            val fs = fillYear(db, now)
+            val days = allDays(db); val seen = reached(db, now)
+            val today = com.uruj.trackermap.core.insight.HistoryTotals.day(now, zone)
+            fun total(p: com.uruj.trackermap.core.insight.Period) = com.uruj.trackermap.core.insight.HistoryTotals.view(p, today, allDays(db)).totals
+            // Counted as Pulse counts: without connections that never carried anything.
+            val counted = fs.filter { !it.neverUsed }
+            val byHand = com.uruj.trackermap.core.insight.Totals(counted.size.toLong(), counted.count { it.isTracker }.toLong(), counted.count { it.blocked }.toLong(),
+                counted.sumOf { it.bytes }, counted.filter { it.net.isMobile }.sumOf { it.bytes })
+            H.log("history: ${fs.size} rows, $byHand")
+            assertEquals("all-time totals", byHand, total(com.uruj.trackermap.core.insight.Period.ALL))
+            // Removing old connections, twice and in the middle of a day, changes no total.
+            db.prune(now - 90 * 86_400_000L, zone)
+            assertTrue("old connections should be gone", db.firstFlowAt()!! >= now - 90 * 86_400_000L)
+            assertTrue("no permanent days", db.keptTotals().size > 100)
+            assertEquals("totals after pruning", days, allDays(db)); assertEquals("companies and countries after pruning", seen, reached(db, now))
+            db.prune(now - 90 * 86_400_000L, zone); assertEquals("totals after pruning again", days, allDays(db))
+            db.prune(now - 45 * 86_400_000L - 7 * 3_600_000L, zone)
+            assertEquals("totals after a later prune", days, allDays(db)); assertEquals(seen, reached(db, now))
+
+            // The whole history comes back from a CSV file, over days already moved to the permanent rows: nothing counts twice.
+            val csv = com.uruj.trackermap.share.Share.writeCsv(H.ctx, fs) { it.orEmpty() }
+            val intel = kotlinx.coroutines.runBlocking { graph.intel() }
+            fun restore() = csv.bufferedReader().use { r ->
+                val cols = com.uruj.trackermap.core.util.HistoryCsv.columns(r.readLine())!!
+                com.uruj.trackermap.data.HistoryRestore.restore(r, cols, db, intel, H.ctx.packageManager, 0, now + 1)
+            }
+            val first = restore()
+            H.log("history restore: $first")
+            assertTrue("nothing restored: $first", first.added > 3_000)
+            assertEquals("totals after a CSV import", days, allDays(db))
+            restore(); assertEquals("totals after the same import twice", days, allDays(db))
+            db.prune(now - 90 * 86_400_000L, zone); assertEquals("totals after import and prune", days, allDays(db))
+
+            // A backup carries the totals to a new phone, once, and changes nothing when read back here.
+            val backup = com.uruj.trackermap.data.Backup.export(db, graph.settings, now)
+            com.uruj.trackermap.data.Backup.import(backup, db, graph.settings, now)
+            assertEquals("totals after reading its own backup", days, allDays(db)); assertEquals(seen, reached(db, now))
+            val other = freshDb("newphone")
+            try {
+                com.uruj.trackermap.data.Backup.import(backup, other, graph.settings, now)
+                assertEquals("totals on a new phone", days, allDays(other)); assertEquals(seen, reached(other, now))
+                com.uruj.trackermap.data.Backup.import(backup, other, graph.settings, now)
+                assertEquals("totals on a new phone after importing twice", days, allDays(other))
+            } finally { other.close(); H.ctx.deleteDatabase("newphone-trackermap.db") }
+
+            db.clearHistory()
+            assertTrue("Clear history left totals behind", allDays(db).isEmpty() && reached(db, now).all { it == 0 })
+        } finally { db.close(); H.ctx.deleteDatabase("totals-trackermap.db") }
+    }
+
+    @Test fun t39_upgradeFromBuild16KeepsEverything() {
+        // The database as build 16 leaves it (version 3, without the totals), opened by this build, more than once.
+        var db = freshDb("upgrade")
+        try {
+            val now = System.currentTimeMillis()
+            fillYear(db, now); val days = allDays(db); val seen = reached(db, now)
+            db.writableDatabase.apply { execSQL("DROP TABLE daily"); execSQL("DROP TABLE seen"); version = 3 }
+            db.close()
+            repeat(3) {
+                db = com.uruj.trackermap.data.Db(Elsewhere(H.ctx, "upgrade-"))
+                assertEquals("days after opening ${it + 1}", days, allDays(db)); assertEquals(seen, reached(db, now))
+                db.prune(now - 90 * 86_400_000L, zone)
+                assertEquals("days after opening ${it + 1} and pruning", days, allDays(db))
+                db.close()
+            }
+        } finally { db.close(); H.ctx.deleteDatabase("upgrade-trackermap.db") }
+    }
+
+    @Test fun t40_periodsOnPulseMatchTheHistory() {
+        H.ensureOn()
+        val now = System.currentTimeMillis(); val day = 86_400_000L
+        try {
+            graph.db.saveFlows(
+                listOf(3L, 20L, 60L, 150L).flatMap { d -> (1..(10 * d).toInt()).map { past(now - d * day + it, "p.periods.test", tracker = it % 2 == 0, blocked = it % 5 == 0) } },
+                List(2_330) { null },
+            )
+            graph.db.historyVersion.incrementAndGet()
+            H.launch(); tab("Pulse"); H.scrollToTop()
+            for (p in listOf(com.uruj.trackermap.core.insight.Period.WEEK, com.uruj.trackermap.core.insight.Period.MONTH, com.uruj.trackermap.core.insight.Period.YEAR, com.uruj.trackermap.core.insight.Period.ALL)) {
+                H.scrollToTop()
+                tap(p.label, start = true)
+                H.nudgeUp()
+                var seen = ""
+                waitUntil("${p.label} on Pulse shows the history's own total", 45_000) {
+                    val n = System.currentTimeMillis()
+                    val v = com.uruj.trackermap.core.insight.HistoryTotals.view(p, com.uruj.trackermap.core.insight.HistoryTotals.day(n, zone), allDays(graph.db))
+                    seen = com.uruj.trackermap.core.insight.Format.count(v.totals.connections)
+                    H.device.wait(Until.hasObject(By.text(seen)), 2_000)
+                }
+                H.log("pulse ${p.label}: $seen connections on screen and in the history")
+                H.nudgeUp()
+                H.device.takeScreenshot(File(H.outDir, "review-period-${p.name.lowercase()}.png"))
+            }
+            // Big text: every figure still whole.
+            val before = sh("settings get system font_scale").trim()
+            try {
+                sh("settings put system font_scale 1.3"); Thread.sleep(1_500)
+                H.launch(); tab("Pulse"); H.scrollToTop(); H.swipeUp(); Thread.sleep(1_000)
+                find("connections", 10_000); find("data used", 10_000)
+                H.device.takeScreenshot(File(H.outDir, "review-period-bigtext.png"))
+            } finally { sh("settings put system font_scale ${if (before.isEmpty() || before == "null") "1.0" else before}") }
+            H.launch(); tab("Pulse"); H.scrollToTop(); tap("Today", start = true)
+            find(By.desc(Pattern.compile("[0-9]+ connections today\\. Opens the list\\.")), "today's tiles", 10_000)
+        } finally { dropPast("p.periods.test") }
+    }
+
+    private fun frames(): Int = Regex("Total frames rendered: (\\d+)").find(sh("dumpsys gfxinfo ${H.pkg}"))?.groupValues?.get(1)?.toInt() ?: -1
+
+    @Test fun t41_nothingMovesWhenNobodyLooks() {
+        // With Android's animations on: the map turns for a short while after Pulse opens, then rests, and nothing is drawn at all
+        // once the app is off screen.
+        H.ensureOn()
+        sh("settings put global animator_duration_scale 1")
+        try {
+            H.device.pressHome(); Thread.sleep(1_500)
+            H.launch(); tab("Pulse"); H.scrollToTop(); tab("Night"); tab("Pulse"); Thread.sleep(1_000)
+            sh("dumpsys gfxinfo ${H.pkg} reset"); Thread.sleep(8_000)
+            val turning = frames()
+            Thread.sleep(22_000) // it rests by now
+            var resting = Int.MAX_VALUE
+            // Another app's traffic can redraw the numbers now and then; three goes find a quiet stretch.
+            repeat(3) { if (resting > 60) { sh("dumpsys gfxinfo ${H.pkg} reset"); Thread.sleep(10_000); resting = frames() } }
+            tab("Night"); Thread.sleep(2_000)
+            sh("dumpsys gfxinfo ${H.pkg} reset"); Thread.sleep(10_000)
+            val night = frames()
+            H.device.pressHome(); Thread.sleep(3_000)
+            sh("dumpsys gfxinfo ${H.pkg} reset"); Thread.sleep(10_000)
+            val hidden = frames()
+            H.log("FRAMES turning(8s)=$turning pulse resting(10s)=$resting night(10s)=$night off screen(10s)=$hidden")
+            assertTrue("the map never turned ($turning frames in 8 s)", turning > 20)
+            assertTrue("Pulse keeps drawing while nothing happens: $resting frames in 10 s", resting in 0..60)
+            assertTrue("Night keeps drawing: $night frames in 10 s", night in 0..30)
+            assertEquals("frames drawn with the app off screen", 0, hidden)
+        } finally { sh("settings put global animator_duration_scale 0"); H.launch() }
     }
 
     @Test fun t99_leaveMonitoringOn() {

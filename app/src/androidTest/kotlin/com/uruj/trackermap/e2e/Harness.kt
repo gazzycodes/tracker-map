@@ -70,9 +70,11 @@ object H {
     fun has(sel: BySelector) = device.hasObject(sel)
 
     /** Finds on-screen text (Compose merges a row's texts, so this matches by "contains"), scrolling down if needed. */
-    fun find(text: String, timeoutMs: Long = 8_000, scroll: Boolean = true): UiObject2 {
+    fun find(text: String, timeoutMs: Long = 8_000, scroll: Boolean = true, start: Boolean = false): UiObject2 =
         // Section labels are drawn in capitals, so match the words whatever their case.
-        val sel = By.text(Pattern.compile("(?is).*" + Pattern.quote(text) + ".*"))
+        find(By.text(Pattern.compile((if (start) "(?is)" else "(?is).*") + Pattern.quote(text) + ".*")), text, timeoutMs, scroll)
+
+    fun find(sel: BySelector, text: String, timeoutMs: Long = 8_000, scroll: Boolean = true): UiObject2 {
         clearPermissionQuestion()
         device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
         if (clearPermissionQuestion()) device.wait(Until.findObject(sel), timeoutMs)?.let { return it }
@@ -114,22 +116,42 @@ object H {
     }
 
     /** Live numbers redraw the screen often; a row found a moment ago can be redrawn before the tap lands. */
-    fun tap(text: String, timeoutMs: Long = 8_000) {
+    fun tap(text: String, timeoutMs: Long = 8_000, start: Boolean = false) {
         // On a busy screen several finds in a row can each be redrawn before their place is read, so try for a while.
         for (attempt in 1..20) {
             try {
-                val b = find(text, timeoutMs).visibleBounds
+                var b = find(text, timeoutMs, start = start).visibleBounds
+                // Under the tab bar a tap would land on a tab: bring it up first, as a person would.
+                if (start && b.centerY() > device.displayHeight * 0.80) { nudgeUp(); b = find(text, timeoutMs, start = true).visibleBounds }
                 device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
             }
             catch (e: androidx.test.uiautomator.StaleObjectException) {
                 // A screen that keeps redrawing (a list settling on a slow phone) can outrun every find.
                 // Then look the text up and press it in one step, the way the older test API does.
                 if (attempt >= 3) {
-                    val o = device.findObject(androidx.test.uiautomator.UiSelector().textMatches("(?is).*" + Pattern.quote(text) + ".*"))
+                    val o = device.findObject(androidx.test.uiautomator.UiSelector().textMatches((if (start) "(?is)" else "(?is).*") + Pattern.quote(text) + ".*"))
                     if (runCatching { o.exists() && o.click() }.getOrDefault(false)) { device.waitForIdle(2_000); return }
                 }
                 if (attempt == 20) throw e; Thread.sleep(100L * minOf(attempt, 5))
             }
+        }
+    }
+
+    /** Moves the list up by a small, known amount and lets it rest. */
+    fun nudgeUp() {
+        val w = device.displayWidth; val h = device.displayHeight
+        device.swipe(w / 2, (h * 0.60).toInt(), w / 2, (h * 0.35).toInt(), 40)
+        Thread.sleep(700); device.waitForIdle(2_000)
+    }
+
+    /** Finds something by its spoken label, such as a Pulse number, scrolling to it and clear of the tab bar, and taps it. */
+    fun tapDesc(desc: Pattern, timeoutMs: Long = 10_000) {
+        for (attempt in 1..10) {
+            try {
+                var b = find(By.desc(desc), desc.pattern(), timeoutMs).visibleBounds
+                if (b.centerY() > device.displayHeight * 0.80) { nudgeUp(); b = find(By.desc(desc), desc.pattern(), timeoutMs).visibleBounds }
+                device.click(b.centerX(), b.centerY()); device.waitForIdle(2_000); return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) { if (attempt == 10) throw e; Thread.sleep(200) }
         }
     }
 
@@ -202,9 +224,9 @@ object H {
         throw AssertionError("No tab $label")
     }
 
-    /** Taps a toggle row (its title) and waits until [check] says the app's data changed. */
+    /** Taps a toggle row or a choice (its words start with [title]) and waits until [check] says the app's data changed. */
     fun toggle(title: String, what: String, check: () -> Boolean) {
-        tap(title)
+        tap(title, start = true)
         waitUntil(what, 8_000, check)
     }
 
