@@ -63,5 +63,7 @@ jobs:
         run: |
           gh release create "build-${{ github.run_number }}" out/*.apk \
             --title "Tracker Map build ${{ github.run_number }}" \
-            --notes "Debug build of commit ${GITHUB_SHA::7}. Open this page on your phone and tap the .apk file to download and install it." \
+            --notes "Made by URUJ Labs, from commit ${GITHUB_SHA::7}. Open this page on your phone and tap the .apk file to download and install it.
+
+          **Coming from build 17 or older?** Android treats this as a new app. Keep the old one on the phone, install this beside it and open it: it walks you through bringing your history over, and the old app goes last. [The steps](https://github.com/${GITHUB_REPOSITORY}#moving-from-build-17-or-older)." \
             --latest
