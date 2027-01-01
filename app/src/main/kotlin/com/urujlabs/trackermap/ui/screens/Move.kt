@@ -54,6 +54,7 @@ import com.urujlabs.trackermap.ui.theme.Type
 @Composable
 fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
     val old = m.oldId != null
+    val moved = !old && m.hadOld && m.complete
     val scroll = rememberScrollState()
     // A question, a problem or progress shows at the top: bring it into sight.
     LaunchedEffect(m.offered.isNotEmpty(), m.problem, m.busy != null) { if (m.offered.isNotEmpty() || m.problem != null || m.busy != null) scroll.animateScrollTo(0) }
@@ -63,11 +64,13 @@ fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
             Words(
                 when {
                     old -> "Tracker Map is now made by URUJ Labs, and Android treats it as a new app. Your old one (build ${m.oldBuild}) is still here with your history. Two files bring it across, and nothing is removed until you say so."
-                    m.hadOld && m.complete -> "The old app is gone and your history is here. You're all moved."
+                    moved -> "The old app is gone and your history is here. You're all moved."
                     else -> "From another phone or a copy you kept. Tracker Map's Export and Export CSV buttons make the two files."
                 },
                 Modifier.padding(top = 12.dp),
             )
+            // Nothing left to do: the way out is right here, not below everything else.
+            if (moved) Buttons(Modifier.padding(top = 12.dp)) { ActionButton("Done", filled = true) { actions.openMove(false) } }
             when {
                 m.busy != null -> Progress(m, actions)
                 m.offered.isNotEmpty() -> Notice(if (m.offered.size == 1) "Bring in this file?" else "Bring in these files?", Palette.Cyan, m.offered.joinToString("\n") + "\nWhat is here already stays. A settings file replaces your settings.") {
@@ -119,7 +122,7 @@ fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
                     Buttons(Modifier.padding(top = 10.dp)) { ActionButton("Remove the old app", Palette.Magenta) { actions.removeOldApp() } }
                 } else Words("This opens once both files are in and every day matches. Until then keep the old app: it has the only copy of your history.")
             }
-            Buttons(Modifier.padding(top = 16.dp, bottom = 24.dp)) { ActionButton(if (m.complete) "Done" else "Later", if (m.complete && !old) Palette.Cyan else Palette.Muted, filled = m.complete && !old) { actions.openMove(false) } }
+            if (moved) VSpace(24.dp) else Buttons(Modifier.padding(top = 16.dp, bottom = 24.dp)) { ActionButton(if (m.complete) "Done" else "Later", if (m.complete && !old) Palette.Cyan else Palette.Muted, filled = m.complete && !old) { actions.openMove(false) } }
         }
     }
 }
