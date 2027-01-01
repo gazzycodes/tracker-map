@@ -106,9 +106,10 @@ def main():
         db = sqlite3.connect(path)
         for i in range(int(sys.argv[3])):
             add(db, r, now - 3_600_000 - r.randrange(60 * DAY), r.randrange(2), int(r.random() < 0.05))
-        # Alike to the millisecond, as when an app opens two at once. Both count.
-        db.execute("INSERT INTO flows(uid,pkg,start,end_,host,ip,port,proto,cc,asn,owner,company,category,tracker,up,down,screen,net,blocked,random,stalker,reason) "
-                   "SELECT uid,pkg,start,end_,host,ip,port,proto,cc,asn,owner,company,category,tracker,up,down,screen,net,blocked,random,stalker,reason FROM flows LIMIT 7")
+        # Alike in everything, as when an app opens two at once and both are blocked. Both count.
+        for _ in range(2):
+            db.execute("INSERT INTO flows(uid,pkg,start,end_,host,ip,port,proto,cc,asn,owner,company,category,tracker,up,down,screen,net,blocked,random,stalker,reason) "
+                       f"SELECT uid,pkg,start-{3 * DAY},end_-{3 * DAY},host,ip,port,proto,cc,asn,owner,company,category,tracker,0,0,screen,net,1,random,stalker,reason FROM flows LIMIT 7")
         db.commit(); db.execute("PRAGMA wal_checkpoint(TRUNCATE)"); db.close()
     elif what == "choices":
         db = sqlite3.connect(path)

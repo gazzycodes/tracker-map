@@ -7,6 +7,7 @@ import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.urujlabs.trackermap.core.insight.Totals
@@ -52,14 +53,15 @@ class SwitchTest {
 
     private fun front(pkg: String) = assertTrue("$pkg didn't come to the front", H.device.wait(Until.hasObject(By.pkg(pkg).depth(0)), 20_000))
 
+    /** The button of the last step, and not the heading above it, which reads the same. */
+    private val removeButton = By.clickable(true).hasDescendant(By.text("Remove the old app"))
+
     /** Scrolls in small steps until the element whose whole text is [text] is on screen and clear of the bottom bar, then taps it. */
-    private fun press(text: String, tries: Int = 14) {
-        val sel = By.text(text)
+    private fun press(text: String, sel: BySelector = By.text(text), tries: Int = 18) {
         H.device.wait(Until.hasObject(sel), 6_000)
         var last: android.graphics.Rect? = null
         repeat(tries) { n ->
-            // The last one: a step's button can read the same as the heading above it.
-            val b = runCatching { H.device.findObjects(sel).lastOrNull()?.visibleBounds }.getOrNull()
+            val b = runCatching { H.device.findObject(sel)?.visibleBounds }.getOrNull()
             // Where it stays after a scroll is where the page ends: then a low place is as good as it gets.
             val rests = b != null && b == last; last = b
             if (b != null && (rests || b.centerY() in (H.device.displayHeight / 12)..(H.device.displayHeight * 4 / 5))) { H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return }
@@ -124,7 +126,7 @@ class SwitchTest {
         shot("2-move-start")
         assertFalse("nothing is in yet, but it counts as complete", move.complete)
         find("This opens once both files are in")
-        assertFalse("the old app can be removed before anything came across", H.has(By.text("Remove the old app").clickable(true)))
+        assertFalse("the old app can be removed before anything came across", H.has(removeButton))
         H.scrollToTop()
 
         press("Open the old app")
@@ -168,7 +170,7 @@ class SwitchTest {
         assertTrue("the connections came in short: ${move.history}", move.history!!.ok)
         assertTrue("both files are in, but it isn't complete: $move", move.complete)
         H.scrollToTop(); shot("7-all-in")
-        find("Remove the old app"); shot("8-last-step")
+        H.find(removeButton, "the button to remove the old app"); shot("8-last-step")
         assertTrue("the old app went away by itself", installed(old))
         // It carries on where it was, on the first screens.
         press("Done")
@@ -297,7 +299,7 @@ class SwitchTest {
         val before = days().filterKeys { it < LocalDate.now(zone) }
         H.launch(); H.scrollToTop()
         press("See the last step")
-        press("Remove the old app")
+        press("Remove the old app", removeButton)
         val ok = H.device.wait(Until.findObject(By.pkg(Pattern.compile(".*packageinstaller.*")).text(Pattern.compile("(?i)ok|uninstall"))), 20_000)
         shot("13-android-asks")
         (ok ?: run { H.dump("no-uninstall"); throw AssertionError("Android didn't ask about removing the old app") }).click()

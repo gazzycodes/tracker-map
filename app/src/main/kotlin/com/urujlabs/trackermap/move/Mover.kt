@@ -226,7 +226,7 @@ class Mover(private val graph: Graph) {
             }
         }
         val short = if (r.stopped) emptyList() else HistoryTotals.missing(r.days, graph.db.allDays(zone))
-        Log.i(TAG, "history in: added=${r.added} skipped=${r.skipped} damaged=${r.damaged} tooOld=${r.tooOld} future=${r.future} stopped=${r.stopped} days=${r.days.size} short=${short.size}")
+        Log.i(TAG, "history in: added=${r.added} skipped=${r.skipped} damaged=${r.damaged} tooOld=${r.tooOld} future=${r.future} twice=${r.inFile - r.rows} stopped=${r.stopped} days=${r.days.size} short=${short.size}")
         val n = java.text.NumberFormat.getIntegerInstance()
         fun many(x: Int) = if (x == 1) "1 connection" else "${n.format(x)} connections"
         val detail = ArrayList<String>()
@@ -236,7 +236,7 @@ class Mover(private val graph: Graph) {
             if (r.days.isNotEmpty()) detail += "From ${span(r.days.keys)}. ${checked(r.days.size, short)}"
             if (r.skipped > 0) detail += if (r.added == 0) "They were all here already, so nothing was added." else "${n.format(r.skipped)} of them were here already."
             if (r.tooOld > 0) detail += "${many(r.tooOld)} older than $keep days went into the daily totals, as single ones are kept for $keep days."
-            if (r.rows == OLD_EXPORT_LIMIT) detail += "The old app puts at most ${n.format(OLD_EXPORT_LIMIT)} in a file, the newest ones. Older days keep their totals from the other file."
+            if (r.inFile == OLD_EXPORT_LIMIT) detail += "The old app puts at most ${n.format(OLD_EXPORT_LIMIT)} in a file, the newest ones. Older days keep their totals from the other file."
             if (r.damaged > 0) detail += "${if (r.damaged == 1) "1 line" else "${n.format(r.damaged)} lines"} couldn't be read, as if the file was cut short. Export it again to get everything."
             if (r.future > 0) detail += "${many(r.future)} dated in the future were left out."
         }
@@ -247,7 +247,7 @@ class Mover(private val graph: Graph) {
         }
         if (r.rows == 0 && r.damaged == 0 && !r.stopped) detail += "The old app had none to give, so there is nothing to miss."
         save("history", ArrivedUi(headline, detail.joinToString(" "), !r.stopped && r.damaged == 0 && short.isEmpty()))
-        sp.edit().putBoolean("history.full", r.rows == OLD_EXPORT_LIMIT).apply()
+        sp.edit().putBoolean("history.full", r.inFile == OLD_EXPORT_LIMIT).apply()
         noteGap(zone)
         if (r.added > 0) {
             TrackerVpnService.countTodayAgain()
@@ -262,7 +262,8 @@ class Mover(private val graph: Graph) {
         val first = HistoryTotals.day(System.currentTimeMillis() - graph.entitlements.historyDays * DAY, zone).plusDays(1)
         // A file with as many as the old app puts in one leaves the rest to the totals, and says so: exporting again gives no more.
         val only = if (s.backup == null || s.history == null || sp.getBoolean("history.full", false)) 0L else graph.db.keptTotals().filterKeys { it >= first }.values.sumOf { it.connections }
-        val note = if (only == 0L) null else "${java.text.NumberFormat.getIntegerInstance().format(only)} more connections are in the totals but not in the list of single ones. " +
+        // A few are normal: the old app can skip some when it saves new connections while it writes the file. The totals have them.
+        val note = if (only < 50L) null else "${java.text.NumberFormat.getIntegerInstance().format(only)} more connections are in the totals but not in the list of single ones. " +
             "If that looks like a lot, export the CSV again and bring it in."
         sp.edit().putString("note", note).apply()
         _state.update { it.copy(note = note) }

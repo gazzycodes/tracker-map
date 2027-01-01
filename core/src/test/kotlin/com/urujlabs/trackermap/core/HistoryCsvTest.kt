@@ -78,4 +78,47 @@ class HistoryCsvTest {
             assertEquals(3, rows.count { HistoryCsv.parse(it, cols) != null })
         }
     }
+
+    private fun row(at: Long, up: Long = at % 900, port: Int = 443, pkg: String = "com.a") =
+        HistoryCsv.Row(at, pkg, "h.test", "192.0.2.1", port, "O", "US", false, null, up, 5, true, NetType.WIFI, false)
+
+    /** What build 17 writes when [saved] new connections arrive each time it starts on another piece of [piece] rows. */
+    private fun oldExport(all: List<HistoryCsv.Row>, piece: Int, saved: Int): List<HistoryCsv.Row> {
+        val out = ArrayList<HistoryCsv.Row>()
+        var shift = 0
+        while (out.size < all.size) {
+            val from = out.size - shift
+            out += all.subList(from, minOf(from + minOf(piece, all.size - out.size), all.size))
+            shift += saved
+        }
+        return out
+    }
+
+    @Test fun rowsThatCameTwiceCountOnce() {
+        val all = (0 until 20_000).map { row(2_000_000_000L - it * 700L) }
+        for (saved in listOf(1, 2, 3, 25, 400)) {
+            val file = oldExport(all, 4_800, saved)
+            assertEquals(all.size, file.size)
+            assertTrue("saved=$saved: nothing came twice, so this proves nothing", file.toSet().size < file.size)
+            val clean = HistoryCsv.withoutRepeats(file)
+            assertEquals("saved=$saved", clean.toSet().size, clean.size)
+            assertEquals("saved=$saved", all.take(clean.size), clean)
+        }
+        // One that was still open moved more data by the time it was written again.
+        val moved = all.take(10) + all.subList(7, 10).map { it.copy(bytesUp = it.bytesUp + 1) } + all.subList(10, 20)
+        assertEquals(all.take(20), HistoryCsv.withoutRepeats(moved))
+    }
+
+    @Test fun connectionsThatAreMerelyAlikeStay() {
+        // Opened in the same millisecond to the same place: different data, or blocked before any.
+        val four = listOf(row(1000, 1), row(1000, 2), row(1000, 1), row(1000, 2))
+        val blocked = List(3) { row(900, 0).copy(bytesDown = 0, blocked = true) }
+        val all = listOf(row(1100)) + four + blocked + row(800)
+        assertEquals(all, HistoryCsv.withoutRepeats(all))
+        // Oldest first, or sorted by something else in a spreadsheet: nothing is taken for a repeat.
+        assertEquals(all.reversed(), HistoryCsv.withoutRepeats(all.reversed()))
+        val mixed = (0 until 3_000).map { row(1_000_000L + it * 37L) }.shuffled(java.util.Random(3))
+        assertEquals(mixed, HistoryCsv.withoutRepeats(mixed))
+        assertEquals(emptyList<HistoryCsv.Row>(), HistoryCsv.withoutRepeats(emptyList()))
+    }
 }

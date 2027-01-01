@@ -34,6 +34,8 @@ object HistoryRestore {
         /** Left out because their time is still to come. */
         val future: Int = 0,
         val stopped: Boolean = false,
+        /** Connections in the file as it came, with the ones it holds twice. */
+        val inFile: Int = 0,
     ) {
         val rows get() = added + skipped + tooOld
     }
@@ -53,7 +55,7 @@ object HistoryRestore {
         progress: (done: Int, total: Int) -> Boolean = { _, _ -> true },
     ): Result {
         val zone = ZoneId.systemDefault()
-        val rows = ArrayList<HistoryCsv.Row>()
+        var rows = ArrayList<HistoryCsv.Row>()
         var damaged = 0
         var future = 0
         // The same few hundred names come back in every row: keep one copy of each, which a big file needs to fit in memory.
@@ -71,6 +73,8 @@ object HistoryRestore {
             if (++n % 2_000 == 0 && !progress(0, 0)) return Result(0, 0, damaged, 0, 0, 0, future = future, stopped = true)
         }
         if (rows.isEmpty()) return Result(0, 0, damaged, 0, 0, 0, future = future)
+        val inFile = rows.size
+        rows = ArrayList(HistoryCsv.withoutRepeats(rows))
         // Oldest first, so each app's first contact with a domain gets the earliest time.
         rows.sortBy { it.startMs }
         val from = rows.first().startMs
@@ -121,7 +125,7 @@ object HistoryRestore {
         }
         flush()
         if (!stopped) { db.mergeTooOld(old, zone); progress(rows.size, rows.size) }
-        return Result(added, skipped, damaged, old.size, from, to, days, future, stopped)
+        return Result(added, skipped, damaged, old.size, from, to, days, future, stopped, inFile)
     }
 
     private const val BATCH = 1_000

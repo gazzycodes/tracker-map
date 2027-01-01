@@ -1254,8 +1254,8 @@ class E2eTest {
         try {
             val now = System.currentTimeMillis()
             val fs = fillYear(old, now)
-            // Two connections alike to the millisecond, which both count.
-            val twin = past(now - 60_000, "twin.year.test", pkg = "com.example.y1", owner = "Twins", up = 10, down = 20)
+            // Two blocked in the same millisecond, alike in everything, which both count.
+            val twin = past(now - 60_000, "twin.year.test", pkg = "com.example.y1", owner = "Twins", up = 0, down = 0, blocked = true)
             old.saveFlows(listOf(twin, twin), listOf(null, null))
             // Written before the clean-up, so it also has connections too old to come back one by one.
             val csv = com.urujlabs.trackermap.share.Share.writeCsv(H.ctx, { "An app\nwith two lines" }) { old.eachFlow(0, it) }.first.readText()
@@ -1284,6 +1284,47 @@ class E2eTest {
             }
             assertTrue("nothing made up to test with", fs.isNotEmpty())
         } finally { old.close(); H.ctx.deleteDatabase("moveold-trackermap.db") }
+    }
+
+    /** A connection saved while a long history is being read: this app's export has every row once, and a file where build 17 wrote some twice is put right. */
+    @Test fun t44_monitoringDuringAnExportCountsNothingTwice() {
+        val db = freshDb("longread"); val intel = kotlinx.coroutines.runBlocking { graph.intel() }
+        try {
+            val now = System.currentTimeMillis()
+            val rows = 14_000
+            fun fill() {
+                db.clearHistory()
+                for (piece in (0 until rows).chunked(2_000)) db.saveFlows(piece.map { past(now - 10_000L - it * 60_000L, "r$it.long.test", pkg = "com.example.y${it % 9}", up = 1L + it % 700, down = 2) }, List(piece.size) { null })
+            }
+            fill()
+            var saved = 0
+            fun saveOne() { db.saveFlows(listOf(past(now - 5_000L + saved, "new$saved.long.test")), listOf(null)); saved++ }
+            val mine = ArrayList<Flow>()
+            db.eachFlow(0) { mine += it; if (mine.size % 500 == 0) repeat(3) { saveOne() } }
+            assertEquals("rows read while $saved new ones were saved", rows, mine.size)
+            assertEquals("rows that came twice", rows, mine.map { it.id }.toSet().size)
+            assertEquals("the list isn't the newest first", mine.sortedByDescending { it.startMs }, mine)
+            assertEquals("a short list", 2_500, db.flows(0, limit = 2_500).size)
+
+            // The way build 17 reads it.
+            fill(); saved = 0
+            val theirs = ArrayList<Flow>()
+            val ids = db.flows(0).associateBy { it.id }
+            db.readableDatabase.query("flows", null, "start >= ?", arrayOf("0"), null, null, "start DESC", "100000").use { c ->
+                val col = c.getColumnIndexOrThrow("id")
+                while (c.moveToNext()) { ids[c.getLong(col)]?.let { theirs += it }; if (theirs.size % 500 == 0) repeat(3) { saveOne() } }
+            }
+            val twice = theirs.size - theirs.toSet().size
+            H.log("read the old way: ${theirs.size} rows, $twice of them twice")
+            val csv = com.urujlabs.trackermap.share.Share.writeCsv(H.ctx, theirs) { "App" }.readText()
+            val to = freshDb("longread2")
+            try {
+                val r = csv.reader().buffered().use { com.urujlabs.trackermap.data.HistoryRestore.restore(it, com.urujlabs.trackermap.core.util.HistoryCsv.columns(it.readLine())!!, to, intel, H.ctx.packageManager, now - 90 * 86_400_000L, now) }
+                assertEquals("connections that came in", theirs.size - twice, r.rows)
+                assertEquals("connections counted", (theirs.size - twice).toLong(), allDays(to).values.sumOf { it.connections })
+            } finally { to.close(); H.ctx.deleteDatabase("longread2-trackermap.db") }
+            assertTrue("nothing came twice, so this proves nothing", twice > 0)
+        } finally { db.close(); H.ctx.deleteDatabase("longread-trackermap.db") }
     }
 
     @Test fun t39_upgradeFromBuild16KeepsEverything() {

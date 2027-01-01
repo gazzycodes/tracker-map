@@ -90,6 +90,46 @@ object HistoryCsv {
         }
     }
 
+    /**
+     * [rows], in the order of the file, without the ones build 17 and older wrote twice.
+     *
+     * Those read the history in pieces of a few thousand rows, newest first. When monitoring saved new connections in
+     * between, the next piece started that many rows too early, and the last few of the piece before came again. In a file
+     * that only ever goes back in time that shows as a step forward, to a row seen just before, followed by the same rows.
+     *
+     * A single row written twice looks like two connections alike in everything. That is how it is read when data went
+     * over it, as two real ones with the same bytes to the last are far rarer; without data (two blocked at once, say) both stay.
+     */
+    fun withoutRepeats(rows: List<Row>): List<Row> {
+        val out = ArrayList<Row>(rows.size)
+        var i = 0
+        while (i < rows.size) {
+            val r = rows[i]
+            val last = out.lastOrNull()
+            val again = when {
+                last == null || r.startMs < last.startMs -> 0
+                r.startMs == last.startMs -> if (r == last && r.bytesUp + r.bytesDown > 0) 1 else 0
+                // A step forward: does the piece just before come again from here?
+                else -> (2..minOf(out.size, MAX_REPEAT)).asSequence().takeWhile { out[out.size - it].startMs <= r.startMs }.firstOrNull { repeats(out, rows, i, it) } ?: 0
+            }
+            if (again > 0) { i += again; continue }
+            out += r
+            i++
+        }
+        return out
+    }
+
+    /** Whether the [k] rows from [at] on are the last [k] of [out] again. A connection still open can have moved more data since. */
+    private fun repeats(out: List<Row>, rows: List<Row>, at: Int, k: Int): Boolean {
+        if (at + k > rows.size) return false
+        for (j in 0 until k) {
+            val a = out[out.size - k + j]; val b = rows[at + j]
+            if (a.startMs != b.startMs || a.port != b.port || a.ip != b.ip || a.packageName != b.packageName) return false
+        }
+        return true
+    }
+
+    private const val MAX_REPEAT = 2_000
     private const val MAX_JOINED = 4
     private val STARTS_ROW = Regex("^\\d{12,14},")
     /** An odd number of quote marks: a quoted name goes on in the next line. */

@@ -171,16 +171,32 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
     }
 
     /** Hands every connection since [fromMs] to [each], newest first, without holding them all in memory. */
-    fun eachFlow(fromMs: Long, each: (Flow) -> Unit) {
-        readableDatabase.query("flows", null, "start >= ?", arrayOf(fromMs.toString()), null, null, "start DESC").use { c -> while (c.moveToNext()) each(c.flow()) }
+    fun eachFlow(fromMs: Long, each: (Flow) -> Unit) = eachFlow(fromMs, Long.MAX_VALUE, null, Int.MAX_VALUE, each)
+
+    /**
+     * Newest first, in pieces that each go on below the last row of the one before. Android reads a long result in pieces
+     * too, but by counting rows from the top: a connection saved in between moved them all down, and some came twice.
+     */
+    private fun eachFlow(fromMs: Long, toMs: Long, pkg: String?, limit: Int, each: (Flow) -> Unit) {
+        val where = "start >= ? AND start <= ? AND (start < ? OR id < ?)" + if (pkg != null) " AND pkg = ?" else ""
+        var at = toMs - 1
+        var id = Long.MAX_VALUE
+        var left = limit
+        while (left > 0) {
+            val args = arrayListOf(fromMs.toString(), at.toString(), at.toString(), id.toString())
+            if (pkg != null) args += pkg
+            val piece = minOf(left, PIECE)
+            val got = readableDatabase.query("flows", null, where, args.toTypedArray(), null, null, "start DESC, id DESC", piece.toString()).use { c -> c.list { it.flow() } }
+            got.forEach(each)
+            if (got.size < piece) return
+            at = got.last().startMs; id = got.last().id; left -= got.size
+        }
     }
 
     fun flows(fromMs: Long, toMs: Long = Long.MAX_VALUE, pkg: String? = null, limit: Int = 100_000): List<Flow> {
-        val where = StringBuilder("start >= ? AND start < ?")
-        val args = arrayListOf(fromMs.toString(), toMs.toString())
-        if (pkg != null) { where.append(" AND pkg = ?"); args += pkg }
-        return readableDatabase.query("flows", null, where.toString(), args.toTypedArray(), null, null, "start DESC", limit.toString())
-            .use { c -> c.list { it.flow() } }
+        val out = ArrayList<Flow>()
+        eachFlow(fromMs, toMs, pkg, limit) { out += it }
+        return out
     }
 
     fun recentFlows(limit: Int): List<Flow> =
@@ -691,6 +707,8 @@ class Db(context: Context) : SQLiteOpenHelper(context, "trackermap.db", null, VE
 
     companion object {
         const val VERSION = 4
+        /** Rows read at once: few enough for one of Android's own pieces, which hold 2 MB. */
+        private const val PIECE = 2_000
         /** In a connection's reason column: an import brought it here. */
         const val RESTORED = "restored"
         const val SEEN_COMPANY = "company"
