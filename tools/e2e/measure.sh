@@ -2,11 +2,11 @@
 # Called by .github/workflows/measure.yml on a booted emulator: measure.sh <released apk> <new apk>
 set -u
 BEFORE=$1; AFTER=$2; OUT=measure-out; mkdir -p $OUT
-APP=com.uruj.trackermap.debug; TT=com.uruj.trackermap.testtraffic
+APP=com.urujlabs.trackermap; TT=com.urujlabs.trackermap.testtraffic
 FAILED=0
 note() { echo "== $*" | tee -a $OUT/figures.txt; }
 fail() { note "FAIL: $*"; FAILED=1; }
-open() { adb shell am start -W -n $APP/com.uruj.trackermap.MainActivity "$@" >/dev/null 2>&1; }
+open() { adb shell am start -W -n $APP/com.urujlabs.trackermap.MainActivity "$@" >/dev/null 2>&1; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 pid() { adb shell pidof $APP | tr -d '\r'; }
 ticks() { adb shell cat /proc/"$(pid)"/stat | tr -d '\r' | sed 's/.*) //' | awk '{print $12+$13}'; } # processor time so far, in 1/100 s
@@ -90,7 +90,7 @@ BUILD=after; look_around
 # Connections older than the 90 days kept: the app's own clean-up moves them into the daily totals.
 adb shell am force-stop $APP; sleep 1; dbout; python3 tools/e2e/history.py age /tmp/tm.db; python3 tools/e2e/history.py totals /tmp/tm.db > /tmp/a.json; dbin
 open; tunnel; sleep 4
-JOB=$(sed -n 's/.*private const val ID = \([0-9_]*\).*/\1/p' app/src/main/kotlin/com/uruj/trackermap/work/Background.kt | tr -d _)
+JOB=$(sed -n 's/.*private const val ID = \([0-9_]*\).*/\1/p' app/src/main/kotlin/com/urujlabs/trackermap/work/Background.kt | tr -d _)
 adb shell cmd jobscheduler run -f $APP "$JOB"; sleep 12
 adb shell am force-stop $APP; sleep 1; dbout; python3 tools/e2e/history.py totals /tmp/tm.db > /tmp/b.json
 python3 tools/e2e/history.py kept /tmp/a.json /tmp/b.json moved | tee -a $OUT/figures.txt || FAILED=1

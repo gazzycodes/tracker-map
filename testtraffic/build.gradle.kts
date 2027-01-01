@@ -7,10 +7,10 @@ plugins {
 }
 
 android {
-    namespace = "com.uruj.trackermap.testtraffic"
+    namespace = "com.urujlabs.trackermap.testtraffic"
     compileSdk = 35
     defaultConfig {
-        applicationId = "com.uruj.trackermap.testtraffic"
+        applicationId = "com.urujlabs.trackermap.testtraffic"
         minSdk = 29
         targetSdk = 35
         versionCode = 1

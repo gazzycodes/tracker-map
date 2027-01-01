@@ -36,7 +36,7 @@ From build 13 on, new builds install over the old one as updates, and your histo
 
 ### Moving from build 12 or older
 
-Build 13 changed the app's ID to com.uruj.trackermap, so it installs as a separate app beside the old one.
+Build 13 changed the app's ID to com.urujlabs.trackermap, so it installs as a separate app beside the old one.
 Your blocks, settings and connection history can all come across.
 
 1. In the old app, open **More > Settings**, and under **Blocks and settings** tap **Export** and save the file.

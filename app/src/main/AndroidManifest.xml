@@ -15,6 +15,8 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- To open Android's own "uninstall this app?" question, for a risky app or the earlier Tracker Map. Android always asks. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Optional, granted by the person in Settings: tells which app is on screen. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -35,7 +37,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -48,6 +50,23 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- The files that Export and Export CSV make, sent straight here from the old app's share sheet or a file manager. -->
+        <activity-alias
+            android:name=".BringFiles"
+            android:exported="true"
+            android:label="@string/bring_files"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/csv" />
+                <data android:mimeType="text/comma-separated-values" />
+                <data android:mimeType="application/csv" />
+                <data android:mimeType="application/json" />
+            </intent-filter>
+        </activity-alias>
 
         <service
             android:name=".vpn.TrackerVpnService"

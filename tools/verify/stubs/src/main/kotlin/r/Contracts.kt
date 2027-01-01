@@ -27,4 +27,8 @@ object ActivityResultContracts {
         override fun createIntent(context: Context, input: Array<String>): Intent = TODO()
         override fun parseResult(resultCode: Int, intent: Intent?): android.net.Uri? = null
     }
+    open class OpenMultipleDocuments : ActivityResultContract<Array<String>, List<android.net.Uri>>() {
+        override fun createIntent(context: Context, input: Array<String>): Intent = TODO()
+        override fun parseResult(resultCode: Int, intent: Intent?): List<android.net.Uri> = emptyList()
+    }
 }

@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "com.uruj.trackermap"
+    namespace = "com.urujlabs.trackermap"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.uruj.trackermap"
+        applicationId = "com.urujlabs.trackermap"
         // Android 10: the first version that tells a VPN which app owns a connection.
         minSdk = 29
         targetSdk = 35
@@ -52,9 +52,8 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        debug {
-            applicationIdSuffix = ".debug"
-        }
+        // The builds on GitHub are this type. They carry the plain ID, so a later store build can be the same app.
+        debug { }
     }
 
     buildFeatures {

@@ -1,24 +1,24 @@
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
-import com.uruj.trackermap.core.insight.AppScore
-import com.uruj.trackermap.core.insight.HistoryTotals
-import com.uruj.trackermap.core.insight.HourBucket
-import com.uruj.trackermap.core.insight.Period
-import com.uruj.trackermap.core.insight.Totals
-import com.uruj.trackermap.core.insight.Ranked
-import com.uruj.trackermap.core.insight.Receipt
-import com.uruj.trackermap.core.intel.Intel
-import com.uruj.trackermap.core.model.AlertAction
-import com.uruj.trackermap.core.model.AlertKind
-import com.uruj.trackermap.core.model.Severity
-import com.uruj.trackermap.ui.Nav
-import com.uruj.trackermap.ui.Tab
-import com.uruj.trackermap.ui.TrackerMapUi
-import com.uruj.trackermap.ui.model.*
-import com.uruj.trackermap.ui.screens.MorePage
-import com.uruj.trackermap.ui.theme.Look
-import com.uruj.trackermap.ui.theme.Palette
+import com.urujlabs.trackermap.core.insight.AppScore
+import com.urujlabs.trackermap.core.insight.HistoryTotals
+import com.urujlabs.trackermap.core.insight.HourBucket
+import com.urujlabs.trackermap.core.insight.Period
+import com.urujlabs.trackermap.core.insight.Totals
+import com.urujlabs.trackermap.core.insight.Ranked
+import com.urujlabs.trackermap.core.insight.Receipt
+import com.urujlabs.trackermap.core.intel.Intel
+import com.urujlabs.trackermap.core.model.AlertAction
+import com.urujlabs.trackermap.core.model.AlertKind
+import com.urujlabs.trackermap.core.model.Severity
+import com.urujlabs.trackermap.ui.Nav
+import com.urujlabs.trackermap.ui.Tab
+import com.urujlabs.trackermap.ui.TrackerMapUi
+import com.urujlabs.trackermap.ui.model.*
+import com.urujlabs.trackermap.ui.screens.MorePage
+import com.urujlabs.trackermap.ui.theme.Look
+import com.urujlabs.trackermap.ui.theme.Palette
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 
@@ -126,6 +126,9 @@ fun main(args: Array<String>) {
     val full = base.copy(pulse = pulse.copy(topApps = top, periodBytes = 1_350_000_000, free5gBytes = 320_000_000), night = manyNight,
         dismissed = alerts.map { it.copy(key = "x" + it.key) },
         settings = settings.copy(makerName = "Motorola", makerSteps = listOf(MakerStepUi("Background app use", "Settings, Battery, Background app use, Tracker Map: Always allow.", true))))
+    val moving = MoveUi(open = true, oldId = "com.uruj.trackermap.debug", oldBuild = 17, hadOld = true)
+    val backupIn = ArrivedUi("3 blocks, 1 data limit and your plan, night hours, alerts and look", "Totals for 12 Dec 2026 to 1 Jan 2027. Checked day by day: all 21 days match the file. Saved today at 9:02 PM.", true)
+    val historyIn = ArrivedUi("31,204 connections", "From 12 Dec 2026 to 1 Jan 2027. Checked day by day: all 21 days match the file.", true)
     val nav: Map<String, Pair<Screens, Nav.() -> Unit>> = linkedMapOf(
         "01-pulse" to (full to { tab = Tab.PULSE }),
         "02-apps" to (full to { tab = Tab.APPS }),
@@ -144,6 +147,16 @@ fun main(args: Array<String>) {
         "15-more" to (full to { tab = Tab.MORE }),
         "16-setup" to (full.copy(setupDone = false) to { }),
         "17-search" to (full.copy(search = SearchState("me", listOf(SearchHit("Truecaller", "12 trackers", "com.truecaller", true)), listOf(SearchHit("Meta", "4 apps", null, true)))) to { tab = Tab.MORE; more = MorePage.SEARCH }),
+        "19-move-start" to (full.copy(move = moving) to { }),
+        "20-move-ask" to (full.copy(move = moving.copy(offered = listOf("trackermap-connections.csv"), backup = backupIn)) to { }),
+        "21-move-busy" to (full.copy(move = moving.copy(backup = backupIn, busy = "Bringing in your connections…", done = 18_500, total = 31_204)) to { }),
+        "22-move-in" to (full.copy(move = moving.copy(backup = backupIn, history = historyIn)) to { }),
+        "23-move-short" to (full.copy(pulse = full.pulse.copy(vpnOn = false), move = moving.copy(problem = "holiday.jpg isn't a Tracker Map file. Pick one that the app's Export or Export CSV made.", history = ArrivedUi("12,000 connections", "From 20 Dec 2026 to 1 Jan 2027. Checked day by day: all 13 days match the file. 1 line couldn't be read, as if the file was cut short. Export it again to get everything.", false))) to { }),
+        "24-move-phone" to (full.copy(move = MoveUi(open = true)) to { }),
+        "25-move-gone" to (full.copy(move = MoveUi(open = true, hadOld = true, backup = backupIn, history = historyIn)) to { }),
+        "26-onboarding-old" to (full.copy(onboarded = false, move = moving.copy(open = false)) to { }),
+        "27-pulse-old" to (full.copy(move = moving.copy(open = false)) to { tab = Tab.PULSE }),
+        "28-pulse-in" to (full.copy(move = moving.copy(open = false, backup = backupIn, history = historyIn)) to { tab = Tab.PULSE }),
         "18-today" to (full.copy(today = TodayListState(TodayKind.TRACKERS, false, "1,337 tracker connections to 80 places from 12 apps", List(5) { TodayRow("k$it", "app-measurement.com", "Truecaller · Google · United States", "300× · 2 MB · last 3 min ago", if (it < 4) "p" else null, true) })) to { tab = Tab.PULSE }),
     )
     // Which: names (or parts of them) to draw; look, width in dp, text size and height come from the environment.
