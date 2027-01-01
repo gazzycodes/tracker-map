@@ -58,7 +58,8 @@ class SwitchTest {
         H.device.wait(Until.hasObject(sel), 6_000)
         var last: android.graphics.Rect? = null
         repeat(tries) { n ->
-            val b = runCatching { H.device.findObject(sel)?.visibleBounds }.getOrNull()
+            // The last one: a step's button can read the same as the heading above it.
+            val b = runCatching { H.device.findObjects(sel).lastOrNull()?.visibleBounds }.getOrNull()
             // Where it stays after a scroll is where the page ends: then a low place is as good as it gets.
             val rests = b != null && b == last; last = b
             if (b != null && (rests || b.centerY() in (H.device.displayHeight / 12)..(H.device.displayHeight * 4 / 5))) { H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return }
@@ -259,25 +260,27 @@ class SwitchTest {
             append(HistoryCsv.HEADER).append('\n')
             for (i in 0 until rows) append("${now - 86_400_000L - i * 60_000L},\"App\",\"com.example.a${i % 30}\",\"s${i % 400}.stop.test\",192.0.2.${i % 200},443,\"Owner ${i % 50}\",US,${i % 3 == 0},,10,20,true,WIFI,false\n")
         }
+        // Monitoring may be on: what it sees today isn't counted here.
+        fun brought() = days().filterKeys { it < LocalDate.now(zone) }.values.sumOf { it.connections }
         val uri = put("stop.csv", "text/csv", text.toByteArray())
         graph.db.clearHistory()
         graph.mover.bring(listOf(uri))
         waitUntil("some of it in", 60_000) { move.done in 2_000 until rows - 2_000 }
         graph.mover.stop()
         waitForImport("stopped") { move.history?.headline.orEmpty().contains("so far") }
-        val part = days().values.sumOf { it.connections }
+        val part = brought()
         H.log("== switch stopped after $part of $rows: ${move.history}")
         assertTrue("stopped with $part in", part in 1 until rows)
         assertFalse(move.history!!.ok)
         bring(uri)
-        assertEquals("connections after finishing", rows.toLong(), days().values.sumOf { it.connections })
+        assertEquals("connections after finishing", rows.toLong(), brought())
         assertTrue("finished but not ok: ${move.history}", move.history!!.ok)
 
         // As the app finds it after being closed in the middle: an accepted file still waiting to be read.
         graph.db.clearHistory()
         File(H.ctx.filesDir, "incoming").apply { mkdirs() }.resolve("go1-1-stop.csv").writeText(text)
         val again = Mover(graph)
-        waitUntil("the import went on by itself", 90_000) { again.state.value.busy == null && days().values.sumOf { it.connections } == rows.toLong() }
+        waitUntil("the import went on by itself", 90_000) { again.state.value.busy == null && brought() == rows.toLong() }
         // One that brought the app down twice is given up, not tried for ever.
         File(H.ctx.filesDir, "incoming").resolve("go2-1-bad.csv").writeText(text)
         val third = Mover(graph)
