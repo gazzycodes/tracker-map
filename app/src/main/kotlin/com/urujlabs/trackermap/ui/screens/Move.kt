@@ -99,7 +99,7 @@ fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
             if (old) {
                 Step(3, "Turn on monitoring here", if (vpnOn) ArrivedUi("This app is watching", "", true) else null) {
                     if (!vpnOn) {
-                        Words("Android lets one app watch at a time, so the old one stops by itself when this one starts. If the old app is your Always-on VPN, turn that off in VPN settings first.")
+                        Words("Android lets one app watch at a time, so the old one stops by itself when this one starts. Do it soon after the files: what the old app sees in between stays behind. If the old app is your Always-on VPN, turn that off in VPN settings first.")
                         Buttons(Modifier.padding(top = 10.dp)) {
                             ActionButton("Turn on here") { if (ready) actions.toggleVpn(true) else actions.openMove(false) }
                             ActionButton("VPN settings", Palette.Muted) { actions.openSystemSettings(SystemScreen.VPN) }
@@ -114,6 +114,7 @@ fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
             }
             if (old) Step(4, "Remove the old app", null) {
                 if (m.complete) {
+                    if (!vpnOn) Words("Turn on monitoring here first. Until then the old app may still be the one watching, and what it sees goes with it.", Modifier.padding(bottom = 6.dp))
                     Words("Both files are in and every day matches. Android asks you once more before it removes anything. Until then the old app may still send a notice.")
                     Buttons(Modifier.padding(top = 10.dp)) { ActionButton("Remove the old app", Palette.Magenta) { actions.removeOldApp() } }
                 } else Words("This opens once both files are in and every day matches. Until then keep the old app: it has the only copy of your history.")
