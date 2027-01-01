@@ -226,7 +226,7 @@ class Mover(private val graph: Graph) {
             }
         }
         val short = if (r.stopped) emptyList() else HistoryTotals.missing(r.days, graph.db.allDays(zone))
-        Log.i(TAG, "history in: added=${r.added} skipped=${r.skipped} damaged=${r.damaged} tooOld=${r.tooOld} future=${r.future} twice=${r.inFile - r.rows} stopped=${r.stopped} days=${r.days.size} short=${short.size}")
+        Log.i(TAG, "history in: added=${r.added} skipped=${r.skipped} damaged=${r.damaged} tooOld=${r.tooOld} future=${r.future} twice=${r.twice} stopped=${r.stopped} days=${r.days.size} short=${short.size}")
         val n = java.text.NumberFormat.getIntegerInstance()
         fun many(x: Int) = if (x == 1) "1 connection" else "${n.format(x)} connections"
         val detail = ArrayList<String>()

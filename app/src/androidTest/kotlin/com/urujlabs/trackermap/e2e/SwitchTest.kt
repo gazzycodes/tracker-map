@@ -60,13 +60,16 @@ class SwitchTest {
     private fun press(text: String, sel: BySelector = By.text(text), tries: Int = 18) {
         H.device.wait(Until.hasObject(sel), 6_000)
         var last: android.graphics.Rect? = null
-        repeat(tries) { n ->
+        repeat(tries * 2) { round ->
+            val n = round % tries
+            // A busy emulator can be too slow to answer the whole way down: once more from the top, in its own time.
+            if (round == tries) { H.device.waitForIdle(5_000); H.scrollToTop(); Thread.sleep(2_000); H.device.wait(Until.hasObject(sel), 10_000); last = null }
             val b = runCatching { H.device.findObject(sel)?.visibleBounds }.getOrNull()
             // Where it stays after a scroll is where the page ends: then a low place is as good as it gets.
             val rests = b != null && b == last; last = b
             if (b != null && (rests || b.centerY() in (H.device.displayHeight / 12)..(H.device.displayHeight * 4 / 5))) { H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return }
             // Down the page first; the second half looks back up, in case a step went past it.
-            if (b != null || n < tries * 2 / 3) H.nudgeUp() else H.swipeDown()
+            if (b != null) H.nudgeUp() else if (n < tries * 2 / 3) { if (round < tries) H.nudgeUp() else H.swipeUp() } else H.swipeDown()
             Thread.sleep(500)
         }
         H.dump("press-" + text.take(20).replace(' ', '_'))

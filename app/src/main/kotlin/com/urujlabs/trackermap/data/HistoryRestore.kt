@@ -34,8 +34,9 @@ object HistoryRestore {
         /** Left out because their time is still to come. */
         val future: Int = 0,
         val stopped: Boolean = false,
-        /** Connections in the file as it came, with the ones it holds twice. */
+        /** Connections in the file as it came, and how many of those it held twice. */
         val inFile: Int = 0,
+        val twice: Int = 0,
     ) {
         val rows get() = added + skipped + tooOld
     }
@@ -125,7 +126,7 @@ object HistoryRestore {
         }
         flush()
         if (!stopped) { db.mergeTooOld(old, zone); progress(rows.size, rows.size) }
-        return Result(added, skipped, damaged, old.size, from, to, days, future, stopped, inFile)
+        return Result(added, skipped, damaged, old.size, from, to, days, future, stopped, inFile, inFile - rows.size)
     }
 
     private const val BATCH = 1_000
