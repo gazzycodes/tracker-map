@@ -56,9 +56,12 @@ class SwitchTest {
     private fun press(text: String, tries: Int = 14) {
         val sel = By.text(text)
         H.device.wait(Until.hasObject(sel), 6_000)
+        var last: android.graphics.Rect? = null
         repeat(tries) { n ->
             val b = runCatching { H.device.findObject(sel)?.visibleBounds }.getOrNull()
-            if (b != null && b.centerY() in (H.device.displayHeight / 12)..(H.device.displayHeight * 4 / 5)) { H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return }
+            // Where it stays after a scroll is where the page ends: then a low place is as good as it gets.
+            val rests = b != null && b == last; last = b
+            if (b != null && (rests || b.centerY() in (H.device.displayHeight / 12)..(H.device.displayHeight * 4 / 5))) { H.device.click(b.centerX(), b.centerY()); H.device.waitForIdle(2_000); return }
             // Down the page first; the second half looks back up, in case a step went past it.
             if (b != null || n < tries * 2 / 3) H.nudgeUp() else H.swipeDown()
             Thread.sleep(500)
@@ -137,11 +140,17 @@ class SwitchTest {
         press("Open the old app")
         oldAppsExportButtons()
         press("Export CSV")
-        // Android's share sheet: this app is there by what it will do with the file.
-        val target = H.device.wait(Until.findObject(By.text(Pattern.compile("(?is).*Bring into.*"))), if (big) 120_000 else 40_000)
-            ?: run { H.swipeUp(); H.device.wait(Until.findObject(By.text(Pattern.compile("(?is).*Bring into.*"))), 8_000) }
+        // Android's share sheet: this app is there under its own name, and the old one isn't, as it takes no files.
+        fun inSheet() = H.device.findObjects(By.text("Tracker Map")).filter { it.applicationPackage != old && it.applicationPackage != H.pkg }
+        var target: androidx.test.uiautomator.UiObject2? = null
+        val until = System.currentTimeMillis() + if (big) 120_000 else 40_000
+        while (target == null && System.currentTimeMillis() < until) {
+            target = runCatching { inSheet().also { assertTrue("more than one Tracker Map to choose from", it.size < 2) }.firstOrNull() }.getOrElse { if (it is AssertionError) throw it else null }
+            Thread.sleep(500)
+        }
+        if (target == null) { H.swipeUp(); Thread.sleep(2_000); target = inSheet().firstOrNull() }
         shot("4-share-sheet")
-        if (target == null) { H.dump("share-sheet"); throw AssertionError("Bring into Tracker Map isn't in the share sheet") }
+        if (target == null) { H.dump("share-sheet"); throw AssertionError("Tracker Map isn't in the share sheet") }
         target.click()
         front(H.pkg)
         find("Bring in this file?", 20_000, scroll = false)

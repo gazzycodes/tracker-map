@@ -1,5 +1,7 @@
 # Tracker Map
 
+*Made by URUJ Labs.*
+
 See which servers, companies and countries every app on your Android phone talks to, live, without root.
 Get told when an update adds trackers, see what ran at night, and know what your mobile data costs.
 
@@ -32,23 +34,34 @@ Android 10 or newer.
 5. A quick setup follows: your phone company and whether your plan has unlimited 5G, your data plan, and
    keeping the app running in the background. Every step can be skipped and run again from Settings.
 
-From build 13 on, new builds install over the old one as updates, and your history and blocks stay.
+New builds install over the last one as updates, and your history and blocks stay. Build 18 is the one exception.
 
-### Moving from build 12 or older
+### Moving from build 17 or older
 
-Build 13 changed the app's ID to com.urujlabs.trackermap, so it installs as a separate app beside the old one.
-Your blocks, settings and connection history can all come across.
+Tracker Map is now made by URUJ Labs, and its ID changed to `com.urujlabs.trackermap`. Android treats it as a new app, so
+build 18 installs beside the old one and starts empty. It finds the old app and walks you through the move.
 
-1. In the old app, open **More > Settings**, and under **Blocks and settings** tap **Export** and save the file.
-   Tap **Export CSV** too and save that file, to bring the history across.
-2. Turn monitoring off in the old app. If you set it as your Always-on VPN, choose the new app there instead.
-3. Install the new build, open it and finish setup, then tap **Import** in the same place and pick the saved file.
-   Tap **Import** again and pick the CSV to put the history back (build 14 and newer). Importing the same CSV twice adds nothing twice.
-4. Set the battery and background settings again for the new app; Settings shows the steps for your phone.
-5. Uninstall the old Tracker Map when you no longer need its history.
+1. Leave the old app where it is. Install build 18 and open it from the installer, with **Open**, as both apps look the same.
+2. Tap **Bring your history across**, then **Open the old app**.
+3. In the old app go to **More > Settings > Your data**. Tap **Export** and save the file. Back in the new app, tap **Pick the file**.
+4. In the old app tap **Export CSV** and choose **Tracker Map**, then **Bring in**.
+5. The new app compares every day with the files and says whether they match. Then go through the first screens to turn on
+   monitoring. Android lets one app watch at a time, so the old one stops by itself. If the old app is your Always-on VPN,
+   turn that off first.
+6. Allow notifications, phone access (for 5G) and running in the background again; the setup shows the steps for your phone.
+   Add the quick-settings tile and Always-on VPN again if you used them.
+7. Go back to the move page, from the card on Pulse, and tap **Remove the old app**. It opens only once both files are in and match.
 
-The same two files move everything to a new phone. From build 17 the **Export** file also carries your totals for
-every day so far, including days whose single connections are no longer kept.
+| Comes across | Stays behind |
+| --- | --- |
+| Totals for every day so far | Past alerts and the Ignored list |
+| Single connections of the last 90 days, up to the newest 100,000 | Screen on and off times of past nights |
+| Companies, countries and when each app first reached a server | Earlier versions of your apps and permission changes |
+| Blocks, data limits, quarantined apps | Packet recordings and the last spyware scan |
+| Data plan, night hours, alert choices, muted apps, look | Desktop view, community scores and packet recording, which start switched off |
+
+Nothing counts twice: you can bring the same file in again, or stop halfway and start over. The same two files move
+everything to a new phone: **Settings > Your data > Bring history in**.
 
 ## What it does
 
@@ -138,7 +151,7 @@ The difference lives in `app/src/foss` and `app/src/play` (`StoreConfig`).
 
 Every push to `main` builds the APK on GitHub Actions and publishes it as a release
 (`.github/workflows/build-apk.yml`). Emulator tests on Android 10, 13, 14 and 15 run by hand before a release
-(`.github/workflows/e2e.yml`), and every other branch gets a quick compile check.
+(`.github/workflows/e2e.yml`), the switch from build 17 runs on a `switch-*` branch (`switch.yml`), and every other branch gets a quick compile check.
 
 With Android Studio (Ladybug or newer): open this folder, pick the build variant **fossDebug** and press Run.
 From a terminal:
@@ -164,6 +177,7 @@ app/         The Android app.
   vpn/       TrackerVpnService: the local VPN, socket forwarding, blocking policy.
   apps/      AppCatalog: installed apps, versions, icons, permissions.
   data/      SQLite store, settings, backup.
+  move/      Brings history in from files, and retires the app under its earlier ID.
   work/      Background analysis, alerts, scheduled scans, community client.
   notify/    Notifications.
   lan/       Desktop view web server.
@@ -175,7 +189,7 @@ docs/        Play Store notes, community server API, screenshots.
 
 ## Status
 
-- Runs daily on a real phone (Moto Edge 50 Fusion, Android 14) and passes the emulator suite on Android 10, 13, 14 and 15.
+- Earlier builds ran daily on a real phone (Moto Edge 50 Fusion, Android 14). Each release passes the emulator suite on Android 10, 13, 14 and 15.
 - Not done yet: Google Play billing for the Play build, the community score server ([docs/BACKEND.md](docs/BACKEND.md)),
   and the Play Store listing ([docs/PLAY_STORE.md](docs/PLAY_STORE.md)).
 

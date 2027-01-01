@@ -1,5 +1,6 @@
 package com.urujlabs.trackermap.share
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -159,6 +160,8 @@ object Share {
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", f)
         val i = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri).putExtra(Intent.EXTRA_TEXT, text)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(i, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // This app takes files too, but sending its own file to itself makes no sense.
+        val chooser = Intent.createChooser(i, "Share").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, "com.urujlabs.trackermap.BringFiles")))
+        context.startActivity(chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

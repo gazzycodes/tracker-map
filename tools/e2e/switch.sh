@@ -4,7 +4,7 @@
 # The old app gets a history, both are installed side by side, SwitchTest brings everything across on screen, and the two
 # databases are compared day by day. Called by .github/workflows/switch.yml. Pictures and figures end up in e2e-out.
 set -u
-OLDAPK=$1; API="${API:-unknown}"; OUT="e2e-out/api$API"; mkdir -p "$OUT"
+PART="${PART:-main rest}"; OLDAPK=$1; API="${API:-unknown}"; OUT="e2e-out/api$API"; mkdir -p "$OUT"
 OLD=com.uruj.trackermap.debug; OLDPKG=com.uruj.trackermap
 NEW=com.urujlabs.trackermap; TT=com.urujlabs.trackermap.testtraffic
 FAILED=0
@@ -81,6 +81,7 @@ adb logcat -c; adb logcat -G 16M
 adb install -r -t testtraffic/build/outputs/apk/debug/testtraffic-debug.apk >/dev/null
 note "Android $(adb shell getprop ro.build.version.release | tr -d '\r') (API $API), old app: $(basename "$OLDAPK")"
 
+if [[ "$PART" = *main* ]]; then
 # A. Someone with two months of history, older days in the permanent totals, blocks and settings.
 TAG=-a; fresh 9000 aged
 if step s1_bringAcross; then
@@ -96,8 +97,10 @@ if step s1_bringAcross; then
   step s5_removeTheOldApp; compare "after removing the old app"
   step s4_stoppedAndFinished
 fi
-
 pics
+fi
+
+if [[ "$PART" = *rest* ]]; then
 # B. Someone who never turned it on: nothing to bring, and that is fine.
 TAG=-empty; fresh 0
 step s1_bringAcross && { keepold; adb shell am force-stop $NEW; note "empty history: both files accepted"; }
@@ -117,6 +120,7 @@ if [ "$API" = 34 ]; then
   adb shell input keyevent 82; adb shell wm dismiss-keyguard; adb shell svc power stayon true
   tunnel && note "the old app started with the phone as Always-on VPN" || note "the old app did not start with the phone"
   step s6_oldAppIsAlwaysOn; pics
+fi
 fi
 
 adb logcat -d | grep -E "== switch|TrackerMap *: (backup|history) in" | sed 's/.*TrackerMap[A-Za-z0-9]* *: //' | tee -a "$OUT/summary.txt"

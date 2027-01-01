@@ -55,7 +55,7 @@
         <activity-alias
             android:name=".BringFiles"
             android:exported="true"
-            android:label="@string/bring_files"
+            android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

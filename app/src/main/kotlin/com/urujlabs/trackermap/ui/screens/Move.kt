@@ -88,7 +88,7 @@ fun MoveScreen(m: MoveUi, vpnOn: Boolean, ready: Boolean, actions: UiActions) {
             }
             Step(2, "Your connections", m.history) {
                 if (m.history?.ok != true) Words(
-                    if (old) "In the same place tap Export CSV. When Android asks where to send it, choose Bring into Tracker Map." else "Pick the file from Export CSV. Its name starts with trackermap-connections."
+                    if (old) "In the same place tap Export CSV. When Android asks where to send it, choose Tracker Map." else "Pick the file from Export CSV. Its name starts with trackermap-connections."
                 )
                 m.note?.let { Words(it, Modifier.padding(top = 6.dp)) }
                 Buttons(Modifier.padding(top = 10.dp)) {
@@ -148,6 +148,7 @@ private fun Step(n: Int, title: String, arrived: ArrivedUi?, content: @Composabl
         if (arrived != null) {
             Text(arrived.headline, color = color, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
             if (arrived.detail.isNotEmpty()) Words(arrived.detail, Modifier.padding(top = 3.dp))
+            if (!arrived.ok) VSpace(8.dp)
         } else VSpace(8.dp)
         content()
     }

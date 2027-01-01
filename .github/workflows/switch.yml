@@ -1,6 +1,6 @@
 # The switch from the app under its earlier ID (com.uruj.trackermap.debug, last released as build 17) to this one: both on one
 # phone, everything brought across on screen, every day's totals compared, and the old app removed at the end.
-# Runs only when a branch called switch-<something> is pushed. Figures are in the job log; pictures go to review-switch-api<N>.
+# Runs only when a branch called switch-<something> is pushed. Figures are in the job log; pictures go to review-switch-api<N>-<part>.
 name: Switch from the old app
 
 on:
@@ -21,6 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         api: [29, 33, 34, 35]
+        part: [main, rest] # side by side: the whole switch, and the unusual phones (nothing recorded, very much, Always-on)
     steps:
       - name: Free disk space for the emulator
         run: |
@@ -47,6 +48,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           API: ${{ matrix.api }}
+          PART: ${{ matrix.part }}
         with:
           api-level: ${{ matrix.api }}
           target: google_apis
@@ -65,5 +67,5 @@ jobs:
           [ -n "$(ls /tmp/rev)" ] || exit 0
           cd /tmp/rev
           git init -q -b review && git add .
-          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Switch pictures, Android API ${{ matrix.api }}, ${{ github.sha }}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" review:review-switch-api${{ matrix.api }}
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "Switch pictures, Android API ${{ matrix.api }} ${{ matrix.part }}, ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" review:review-switch-api${{ matrix.api }}-${{ matrix.part }}

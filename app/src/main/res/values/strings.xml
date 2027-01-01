@@ -2,5 +2,4 @@
 <resources>
     <string name="app_name">Tracker Map</string>
     <string name="tile_label">Tracker Map</string>
-    <string name="bring_files">Bring into Tracker Map</string>
 </resources>
