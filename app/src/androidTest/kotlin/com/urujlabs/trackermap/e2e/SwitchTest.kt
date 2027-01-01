@@ -85,8 +85,11 @@ class SwitchTest {
 
     /** Android's "save as" screen: keep the name and the place it suggests. */
     private fun saveHere() {
-        val save = H.device.wait(Until.findObject(By.pkg(Pattern.compile(".*documentsui.*")).text(Pattern.compile("(?i)save"))), 20_000) ?: run { H.dump("no-save"); throw AssertionError("no Save button") }
+        val button = By.pkg(Pattern.compile(".*documentsui.*")).text(Pattern.compile("(?i)save"))
+        val save = H.device.wait(Until.findObject(button), 20_000) ?: run { H.dump("no-save"); throw AssertionError("no Save button") }
         save.click()
+        // Android 10 ignores the first tap while it is still listing the folder.
+        if (!H.device.wait(Until.gone(By.pkg(Pattern.compile(".*documentsui.*")).depth(0)), 6_000)) runCatching { H.device.findObject(button)?.click() }
         assertTrue("the save screen stayed", H.device.wait(Until.gone(By.pkg(Pattern.compile(".*documentsui.*")).depth(0)), 15_000))
     }
 

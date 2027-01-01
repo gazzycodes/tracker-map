@@ -135,7 +135,8 @@ else note "monkey: 4000 random events, no crash or freeze"; fi
 
 sleep 2; stoplog
 # Any crash or freeze of the app at any point counts, even if a test did not notice.
-if grep -E "FATAL EXCEPTION|ANR in $APP" -A3 "$OUT/logcat.txt" | grep -q "$APP"; then
+# The helper apps' ids start with this app's, so its id has to end there.
+if grep -E "FATAL EXCEPTION|ANR in $APP" -A3 "$OUT/logcat.txt" | grep -qE "$APP([^.a-z]|$)"; then
   grep -E "FATAL EXCEPTION|ANR in" -A12 "$OUT/logcat.txt" > "$OUT/crashes.txt"
   head -120 "$OUT/crashes.txt"
   fail "app crash or freeze in logcat (see crashes.txt)"

@@ -124,7 +124,7 @@ fi
 fi
 
 adb logcat -d | grep -E "== switch|TrackerMap *: (backup|history) in" | sed 's/.*TrackerMap[A-Za-z0-9]* *: //' | tee -a "$OUT/summary.txt"
-adb logcat -d | grep -E "FATAL EXCEPTION|ANR in ($NEW|$OLD)" -A14 | grep -B1 -A13 -E "Process: $NEW|ANR in $NEW" | head -60 > /tmp/crash.txt
+adb logcat -d | grep -E "FATAL EXCEPTION|ANR in ($NEW|$OLD)" -A14 | grep -B1 -A13 -E "(Process:|ANR in) $NEW([, ]|$)" | head -60 > /tmp/crash.txt
 [ -s /tmp/crash.txt ] && { cat /tmp/crash.txt; fail "a crash or freeze of the new app"; }
 echo; cat "$OUT/summary.txt"
 exit $FAILED

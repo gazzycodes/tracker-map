@@ -247,6 +247,7 @@ class Mover(private val graph: Graph) {
         }
         if (r.rows == 0 && r.damaged == 0 && !r.stopped) detail += "The old app had none to give, so there is nothing to miss."
         save("history", ArrivedUi(headline, detail.joinToString(" "), !r.stopped && r.damaged == 0 && short.isEmpty()))
+        sp.edit().putBoolean("history.full", r.rows == OLD_EXPORT_LIMIT).apply()
         noteGap(zone)
         if (r.added > 0) {
             TrackerVpnService.countTodayAgain()
@@ -259,7 +260,8 @@ class Mover(private val graph: Graph) {
     private fun noteGap(zone: ZoneId) {
         val s = _state.value
         val first = HistoryTotals.day(System.currentTimeMillis() - graph.entitlements.historyDays * DAY, zone).plusDays(1)
-        val only = if (s.backup == null || s.history == null) 0L else graph.db.keptTotals().filterKeys { it >= first }.values.sumOf { it.connections }
+        // A file with as many as the old app puts in one leaves the rest to the totals, and says so: exporting again gives no more.
+        val only = if (s.backup == null || s.history == null || sp.getBoolean("history.full", false)) 0L else graph.db.keptTotals().filterKeys { it >= first }.values.sumOf { it.connections }
         val note = if (only == 0L) null else "${java.text.NumberFormat.getIntegerInstance().format(only)} more connections are in the totals but not in the list of single ones. " +
             "If that looks like a lot, export the CSV again and bring it in."
         sp.edit().putString("note", note).apply()
