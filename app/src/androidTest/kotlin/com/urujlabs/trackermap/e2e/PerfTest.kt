@@ -18,11 +18,13 @@ import kotlin.random.Random
 class PerfTest {
     @get:Rule val capture = FailureCapture()
 
+    private fun memory() = Runtime.getRuntime().run { "${(totalMemory() - freeMemory()) / 1_000_000} of ${maxMemory() / 1_000_000} MB" }
+
     private inline fun <T> timed(what: String, limitMs: Long, block: () -> T): T {
         val t0 = System.nanoTime()
-        val r = block()
+        val r = try { block() } catch (e: OutOfMemoryError) { H.log("PERF $what ran out of memory: ${memory()}"); throw e }
         val ms = (System.nanoTime() - t0) / 1_000_000
-        H.log("PERF $what: $ms ms (limit $limitMs)")
+        H.log("PERF $what: $ms ms (limit $limitMs), memory ${memory()}")
         assertTrue("$what took $ms ms (limit $limitMs ms)", ms <= limitMs)
         return r
     }

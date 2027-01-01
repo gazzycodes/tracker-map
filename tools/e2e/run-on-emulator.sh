@@ -154,6 +154,8 @@ for x in $(find "$OUT/screens" -name 'FAIL-*.xml' -o -name 'missing-*.xml' -o -n
   echo "---- screen $(basename "$x"):"
   grep -oE '(text|content-desc)="[^"]+"' "$x" | sed -E 's/^[a-z-]+="//; s/"$//' | awk '!seen[$0]++' | head -60 | tr '\n' '|'; echo
 done
+# When the emulator itself gave way (Android restarting, memory running out), that explains a failure better than the test does.
+grep -E "Throwing OutOfMemoryError|lowmemorykiller: Kill|Watchdog: \*\*\*|FATAL EXCEPTION IN SYSTEM|Entered the Android system server|>>> system_server|DeadSystem" "$OUT/logcat.txt" | head -40 | cut -c1-300
 grep -E " (TrackerMap|TrackerMapEngine) *:" "$OUT/logcat.txt" | grep -vE " I TrackerMapE2E" | grep -E " [EW] " | awk '!seen[substr($0,32)]++' | head -60
 echo "::endgroup::"
 

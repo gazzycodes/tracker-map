@@ -8,9 +8,13 @@ name: End-to-end tests
 # Started by hand before a release, not on every push: four emulators use a lot of the free build minutes.
 on:
   workflow_dispatch:
+    inputs:
+      apis:
+        description: Android API levels to run on
+        default: "[29, 33, 34, 35]"
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  group: e2e-${{ github.ref }}-${{ inputs.apis }}
   cancel-in-progress: true
 
 jobs:
@@ -22,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [29, 33, 34, 35]
+        api: ${{ fromJSON(inputs.apis) }}
     steps:
       - name: Free disk space for the emulator
         run: |
